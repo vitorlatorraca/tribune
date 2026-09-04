@@ -1,0 +1,10 @@
+{
+  "name": "@tribune/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./index.ts",
+  "dependencies": {
+    "@tribune/server": "*"
+  }
+}

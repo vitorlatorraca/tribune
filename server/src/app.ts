@@ -1,0 +1,90 @@
+import express from "express";
+import session from "express-session";
+import cors from "cors";
+import cookieParser from "cookie-parser";
+import connectPgSimple from "connect-pg-simple";
+import { pool } from "./db/index.js";
+import { loadUser } from "./middleware/session.js";
+import { authRouter } from "./routes/auth.js";
+import { feedRouter } from "./routes/feed.js";
+import { usersRouter } from "./routes/users.js";
+import { fixturesRouter } from "./routes/fixtures.js";
+import { newsRouter } from "./routes/news.js";
+import { ratingsRouter } from "./routes/ratings.js";
+import { syncRouter } from "./routes/sync.js";
+import { teamsRouter } from "./routes/teams.js";
+import { terraceRouter } from "./routes/terrace.js";
+import { transfersRouter } from "./routes/transfers.js";
+
+const PgSession = connectPgSimple(session);
+
+export function createApp() {
+  const app = express();
+  const isProd = process.env.NODE_ENV === "production";
+  const origin = process.env.CLIENT_ORIGIN ?? "http://localhost:5173";
+
+  app.set("trust proxy", 1);
+  app.use(
+    cors({
+      origin,
+      credentials: true,
+    }),
+  );
+  app.use(express.json({ limit: "1mb" }));
+  app.use(cookieParser());
+
+  const sessionStore = process.env.DATABASE_URL
+    ? new PgSession({
+        pool,
+        tableName: "session",
+        createTableIfMissing: true,
+      })
+    : undefined;
+
+  app.use(
+    session({
+      store: sessionStore,
+      name: "tribune.sid",
+      secret: process.env.SESSION_SECRET ?? "dev-only-change-me",
+      resave: false,
+      saveUninitialized: false,
+      cookie: {
+        httpOnly: true,
+        sameSite: isProd ? "none" : "lax",
+        secure: isProd,
+        maxAge: 1000 * 60 * 60 * 24 * 14,
+      },
+    }),
+  );
+
+  app.use(loadUser);
+
+  app.get("/api/health", (_req, res) => {
+    res.json({ ok: true, product: "Tribune", competition: "Premier League" });
+  });
+
+  app.use("/api/auth", authRouter);
+  app.use("/api/teams", teamsRouter);
+  app.use("/api/feed", feedRouter);
+  app.use("/api/users", usersRouter);
+  app.use("/api/fixtures", fixturesRouter);
+  app.use("/api/ratings", ratingsRouter);
+  app.use("/api/transfers", transfersRouter);
+  app.use("/api/terrace", terraceRouter);
+  app.use("/api/news", newsRouter);
+  app.use("/api/cron", syncRouter);
+
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction,
+    ) => {
+      console.error(err);
+      res.status(500).json({ error: "Internal server error" });
+    },
+  );
+
+  return app;
+}

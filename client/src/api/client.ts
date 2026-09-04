@@ -1,0 +1,242 @@
+import type {
+  FeedPost,
+  FeedTab,
+  FixtureDetailDto,
+  FixtureDto,
+  FixtureFilter,
+  JournalistApplicationDto,
+  MatchRatingsDto,
+  NewsArticleDto,
+  PostMetadata,
+  SessionUser,
+  StandingRowDto,
+  TerraceReplyDto,
+  TerraceTopicDto,
+  TransferDto,
+  UserNetworkMemberDto,
+  UserProfileDto,
+} from "@tribune/shared";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    ...init,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error ?? `Request failed (${res.status})`);
+  }
+  return data as T;
+}
+
+export const api = {
+  health: () => request<{ ok: boolean }>("/api/health"),
+  me: () => request<{ user: SessionUser }>("/api/auth/me"),
+  signup: (body: {
+    email: string;
+    password: string;
+    handle: string;
+    displayName: string;
+  }) => request<{ user: SessionUser }>("/api/auth/signup", { method: "POST", body: JSON.stringify(body) }),
+  login: (body: { email: string; password: string }) =>
+    request<{ user: SessionUser }>("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
+  selectClub: (teamSlug: string) =>
+    request<{ user: SessionUser }>("/api/auth/select-club", {
+      method: "POST",
+      body: JSON.stringify({ teamSlug }),
+    }),
+  forgotPassword: (email: string) =>
+    request<{ ok: boolean }>("/api/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+  teams: () =>
+    request<{
+      season: number;
+      teams: Array<{
+        id: string;
+        slug: string;
+        name: string;
+        shortName: string;
+        apiFootballId: number;
+        stadium: string | null;
+        city: string | null;
+        primaryColor: string | null;
+        crestPath: string | null;
+      }>;
+    }>("/api/teams"),
+
+  feed: (tab: FeedTab, cursor?: string) => {
+    const params = new URLSearchParams({ tab });
+    if (cursor) params.set("cursor", cursor);
+    return request<{ posts: FeedPost[]; nextCursor: string | null }>(
+      `/api/feed?${params}`,
+    );
+  },
+  bookmarks: () => request<{ posts: FeedPost[] }>("/api/feed/bookmarks"),
+  createPost: (body: {
+    body: string;
+    kind?: "text" | "poll" | "scoreboard";
+    pollOptions?: string[];
+    scoreboard?: PostMetadata["scoreboard"];
+    imageUrl?: string;
+  }) =>
+    request<{ post: FeedPost }>("/api/feed", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  toggleLike: (postId: string) =>
+    request<{ liked: boolean }>(`/api/feed/${postId}/like`, { method: "POST" }),
+  toggleBookmark: (postId: string) =>
+    request<{ bookmarked: boolean }>(`/api/feed/${postId}/bookmark`, {
+      method: "POST",
+    }),
+  votePoll: (postId: string, optionIndex: number) =>
+    request<{ optionIndex: number; pollCounts: number[] }>(
+      `/api/feed/${postId}/poll-vote`,
+      { method: "POST", body: JSON.stringify({ optionIndex }) },
+    ),
+  toggleFollow: (handle: string) =>
+    request<{ following: boolean }>(`/api/users/${handle}/follow`, {
+      method: "POST",
+    }),
+
+  userProfile: (handle: string) =>
+    request<{ profile: UserProfileDto }>(`/api/users/${encodeURIComponent(handle)}`),
+
+  userPosts: (handle: string) =>
+    request<{ posts: FeedPost[] }>(`/api/users/${encodeURIComponent(handle)}/posts`),
+
+  userFollowing: (handle: string) =>
+    request<{ following: UserNetworkMemberDto[] }>(
+      `/api/users/${encodeURIComponent(handle)}/following`,
+    ),
+
+  standings: () =>
+    request<{ season: number; standings: StandingRowDto[] }>("/api/teams/standings"),
+
+  fixtures: (params?: {
+    filter?: FixtureFilter;
+    teamSlug?: string;
+    competition?: string;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.filter) q.set("filter", params.filter);
+    if (params?.teamSlug) q.set("teamSlug", params.teamSlug);
+    if (params?.competition) q.set("competition", params.competition);
+    const qs = q.toString();
+    return request<{
+      season: number;
+      filter: FixtureFilter;
+      competitions: string[];
+      fixtures: FixtureDto[];
+    }>(`/api/fixtures${qs ? `?${qs}` : ""}`);
+  },
+
+  fixture: (matchId: string) =>
+    request<{ fixture: FixtureDetailDto }>(`/api/fixtures/${matchId}`),
+
+  syncStatus: () =>
+    request<{ apiFootballConfigured: boolean; season: number }>("/api/cron/status"),
+
+  ratingMatches: (teamSlug: string) =>
+    request<{
+      matches: Array<{
+        fixtureId: string;
+        kickoffAt: string;
+        competition: string;
+        opponentName: string;
+        opponentSlug: string;
+        homeScore: number | null;
+        awayScore: number | null;
+        isHome: boolean;
+      }>;
+    }>(`/api/ratings/matches?teamSlug=${encodeURIComponent(teamSlug)}`),
+
+  matchRatings: (fixtureId: string) =>
+    request<MatchRatingsDto>(`/api/ratings/${fixtureId}`),
+
+  ratePlayer: (fixtureId: string, playerId: string, score: number) =>
+    request<{ ok: boolean; score: number }>(`/api/ratings/${fixtureId}`, {
+      method: "POST",
+      body: JSON.stringify({ playerId, score }),
+    }),
+
+  transfers: (teamSlug?: string) => {
+    const q = teamSlug ? `?teamSlug=${encodeURIComponent(teamSlug)}` : "";
+    return request<{ transfers: TransferDto[] }>(`/api/transfers${q}`);
+  },
+
+  voteTransfer: (id: string, vote: "sell" | "buy") =>
+    request<{ sellVotes: number; buyVotes: number; myVote: "sell" | "buy" }>(
+      `/api/transfers/${id}/vote`,
+      { method: "POST", body: JSON.stringify({ vote }) },
+    ),
+
+  terraceTopics: (teamSlug: string) =>
+    request<{ topics: TerraceTopicDto[] }>(
+      `/api/terrace/topics?teamSlug=${encodeURIComponent(teamSlug)}`,
+    ),
+
+  terraceTopic: (id: string) =>
+    request<{ topic: TerraceTopicDto; replies: TerraceReplyDto[] }>(
+      `/api/terrace/topics/${id}`,
+    ),
+
+  createTerraceTopic: (body: { title: string; body: string; teamSlug?: string }) =>
+    request<{ topic: TerraceTopicDto }>("/api/terrace/topics", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  replyTerrace: (topicId: string, body: string) =>
+    request<{ reply: TerraceReplyDto }>(`/api/terrace/topics/${topicId}/replies`, {
+      method: "POST",
+      body: JSON.stringify({ body }),
+    }),
+
+  news: (teamSlug?: string) => {
+    const q = teamSlug ? `?teamSlug=${encodeURIComponent(teamSlug)}` : "";
+    return request<{ articles: NewsArticleDto[] }>(`/api/news${q}`);
+  },
+
+  newsArticle: (slug: string) =>
+    request<{ article: NewsArticleDto }>(`/api/news/${encodeURIComponent(slug)}`),
+
+  applyJournalist: (body: { pitch: string; portfolioUrl?: string; teamSlug?: string }) =>
+    request<{ application: JournalistApplicationDto }>("/api/news/apply", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  journalistDesk: () =>
+    request<{
+      role: SessionUser["role"];
+      application: JournalistApplicationDto | null;
+    }>("/api/news/desk/mine"),
+
+  publishNews: (body: {
+    title: string;
+    excerpt?: string;
+    body: string;
+    coverUrl?: string;
+    teamSlug?: string;
+  }) =>
+    request<{ article: NewsArticleDto }>("/api/news", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  approveJournalist: (id: string) =>
+    request<{ ok: boolean }>(`/api/news/desk/applications/${id}/approve`, {
+      method: "POST",
+    }),
+};

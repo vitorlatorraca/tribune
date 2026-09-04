@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "buildCommand": "npm run build -w client",
+  "outputDirectory": "client/dist",
+  "crons": [
+    {
+      "path": "/api/cron/football",
+      "schedule": "0 6 * * *"
+    }
+  ],
+  "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
+}

@@ -1,0 +1,43 @@
+import { Router } from "express";
+import { syncAll, syncIfConfigured } from "../sync/football-sync.js";
+import { getApiFootballKey } from "../lib/api-football.js";
+
+export const syncRouter = Router();
+
+function authorizeCron(req: { headers: Record<string, string | string[] | undefined> }) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) return process.env.NODE_ENV !== "production";
+  const auth = req.headers.authorization;
+  return auth === `Bearer ${secret}`;
+}
+
+syncRouter.post("/football", async (req, res) => {
+  if (!authorizeCron(req)) {
+    res.status(401).json({ error: "Unauthorised" });
+    return;
+  }
+
+  if (!getApiFootballKey()) {
+    res.status(503).json({ error: "API_FOOTBALL_KEY not configured" });
+    return;
+  }
+
+  try {
+    const result = await syncAll();
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({
+      error: err instanceof Error ? err.message : "Sync failed",
+    });
+  }
+});
+
+syncRouter.get("/status", (_req, res) => {
+  res.json({
+    apiFootballConfigured: Boolean(getApiFootballKey()),
+    season: Number(process.env.API_FOOTBALL_SEASON ?? 2026),
+  });
+});
+
+export { syncIfConfigured };
