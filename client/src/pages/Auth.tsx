@@ -24,11 +24,11 @@ export function LoginPage() {
       setUser(user);
       navigate(user.teamSlug ? "/dashboard" : "/select-club");
     } catch (err) {
-      const offline =
+      const message = err instanceof Error ? err.message : "";
+      const apiUnavailable =
         err instanceof TypeError ||
-        (err instanceof Error &&
-          (err.message.includes("fetch") || err.message.includes("Failed to fetch")));
-      if (offline) {
+        /fetch|timeout|Internal server|ECONNREFUSED|503|502/i.test(message);
+      if (apiUnavailable) {
         const demoUser = enterDemoAccount(email, password);
         if (demoUser) {
           navigate(demoUser.teamSlug ? "/dashboard" : "/select-club");
@@ -36,7 +36,7 @@ export function LoginPage() {
         }
         setError("API offline — use demo credentials or Continue in demo mode.");
       } else {
-        setError(err instanceof Error ? err.message : "Invalid email or password");
+        setError(message || "Invalid email or password");
       }
     } finally {
       setLoading(false);

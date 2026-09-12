@@ -53,6 +53,8 @@ Use real login (not demo mode) when Postgres is running:
 
 **Continue in demo mode** works offline without Postgres — useful for UI-only work.
 
+If the API/Postgres is down, logging in with a demo account above also falls back to local demo mode automatically (no more stuck “Loading Tribune…” or bare Internal server error).
+
 ## Scripts
 
 | Command | Description |
