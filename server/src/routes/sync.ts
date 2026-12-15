@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { syncAll, syncIfConfigured } from "../sync/football-sync.js";
 import { getApiFootballKey } from "../lib/api-football.js";
 
@@ -11,7 +11,9 @@ function authorizeCron(req: { headers: Record<string, string | string[] | undefi
   return auth === `Bearer ${secret}`;
 }
 
-syncRouter.post("/football", async (req, res) => {
+// O Vercel Cron chama a rota com GET e envia "Authorization: Bearer <CRON_SECRET>".
+// Mantemos o POST para disparos manuais (ex.: curl ou scripts).
+const runFootballSync: RequestHandler = async (req, res) => {
   if (!authorizeCron(req)) {
     res.status(401).json({ error: "Unauthorised" });
     return;
@@ -31,7 +33,10 @@ syncRouter.post("/football", async (req, res) => {
       error: err instanceof Error ? err.message : "Sync failed",
     });
   }
-});
+};
+
+syncRouter.get("/football", runFootballSync);
+syncRouter.post("/football", runFootballSync);
 
 syncRouter.get("/status", (_req, res) => {
   res.json({
