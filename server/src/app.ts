@@ -70,11 +70,12 @@ export function createApp() {
     }),
   );
 
-  app.use(loadUser);
-
+  // Health check answers before the session/user lookup, so it costs no queries.
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true, product: "Tribune", competition: "Premier League" });
   });
+
+  app.use(loadUser);
 
   app.use("/api/auth", authRouter);
   app.use("/api/teams", teamsRouter);

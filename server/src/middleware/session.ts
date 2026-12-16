@@ -27,19 +27,19 @@ export async function loadUser(req: AuthedRequest, _res: Response, next: NextFun
     const userId = req.session.userId;
     if (!userId) return next();
 
-    const row = await db.query.users.findFirst({
-      where: eq(users.id, userId),
-    });
-    if (!row) {
+    // One query: user plus club slug.
+    const [found] = await db
+      .select({ user: users, teamSlug: teams.slug })
+      .from(users)
+      .leftJoin(teams, eq(teams.id, users.teamId))
+      .where(eq(users.id, userId))
+      .limit(1);
+    if (!found) {
       delete req.session.userId;
       return next();
     }
-
-    let teamSlug: string | null = null;
-    if (row.teamId) {
-      const team = await db.query.teams.findFirst({ where: eq(teams.id, row.teamId) });
-      teamSlug = team?.slug ?? null;
-    }
+    const row = found.user;
+    const teamSlug = found.teamSlug ?? null;
 
     req.user = {
       id: row.id,
