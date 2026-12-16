@@ -24,7 +24,7 @@ import { emptyPollCounts, type FeedTab } from "../lib/feed.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
 import { hydratePosts } from "./feed-hydrate.js";
-import { imageUrlSchema, pageLimitSchema, uuidParam } from "../lib/validate.js";
+import { imageUrlSchema, pageLimitSchema, uuidParam, validationErrorBody } from "../lib/validate.js";
 
 export const feedRouter = Router();
 feedRouter.param("postId", uuidParam);
@@ -199,7 +199,7 @@ feedRouter.post("/", requireAuth, async (req: AuthedRequest, res, next) => {
     res.status(201).json({ post: hydrated });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ error: err.flatten() });
+      res.status(400).json(validationErrorBody(err));
       return;
     }
     next(err);
@@ -326,7 +326,7 @@ feedRouter.post("/:postId/poll-vote", requireAuth, async (req: AuthedRequest, re
     res.json({ optionIndex, pollCounts: counts });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ error: err.flatten() });
+      res.status(400).json(validationErrorBody(err));
       return;
     }
     next(err);
