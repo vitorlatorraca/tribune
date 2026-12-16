@@ -21,37 +21,40 @@ function sessionFromPersona(
   };
 }
 
-/** Seed accounts — offline demo when API/Postgres is down. */
+/**
+ * Seed accounts for offline demo when API/Postgres is down.
+ * Local development only: production builds ship no demo passwords.
+ */
+const LOCAL_DEMO_PASSWORD = import.meta.env.DEV ? "password123" : null;
+
 export const DEMO_ACCOUNTS: Array<{
   email: string;
-  password: string;
   user: SessionUser;
-}> = [
-  {
-    email: "fan@tribune.app",
-    password: "password123",
-    user: sessionFromPersona("fan@tribune.app", PERSONAS.gunner_terrace),
-  },
-  {
-    email: "admin@tribune.app",
-    password: "password123",
-    user: sessionFromPersona("admin@tribune.app", PERSONAS.tribune_admin),
-  },
-  {
-    email: "desk@tribune.app",
-    password: "password123",
-    user: sessionFromPersona("desk@tribune.app", PERSONAS.terrace_desk),
-  },
-  {
-    email: "kop@tribune.app",
-    password: "password123",
-    user: sessionFromPersona("kop@tribune.app", PERSONAS.kop_end_voice),
-  },
-];
+}> = import.meta.env.DEV
+  ? [
+      {
+        email: "fan@tribune.app",
+        user: sessionFromPersona("fan@tribune.app", PERSONAS.gunner_terrace),
+      },
+      {
+        email: "admin@tribune.app",
+        user: sessionFromPersona("admin@tribune.app", PERSONAS.tribune_admin),
+      },
+      {
+        email: "desk@tribune.app",
+        user: sessionFromPersona("desk@tribune.app", PERSONAS.terrace_desk),
+      },
+      {
+        email: "kop@tribune.app",
+        user: sessionFromPersona("kop@tribune.app", PERSONAS.kop_end_voice),
+      },
+    ]
+  : [];
 
 export function matchDemoAccount(email: string, password: string) {
+  if (!LOCAL_DEMO_PASSWORD || password !== LOCAL_DEMO_PASSWORD) return undefined;
   const normalized = email.trim().toLowerCase();
-  return DEMO_ACCOUNTS.find((a) => a.email === normalized && a.password === password);
+  return DEMO_ACCOUNTS.find((a) => a.email === normalized);
 }
 
 interface AuthState {

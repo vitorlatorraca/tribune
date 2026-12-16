@@ -1,4 +1,4 @@
-import "../lib/env.js";
+import { requireEnv } from "../lib/env.js";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
@@ -9,7 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 async function main() {
   const connectionString =
-    process.env.DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5432/tribune";
+    requireEnv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/tribune");
   const pool = new pg.Pool({ connectionString });
   const db = drizzle(pool);
   await migrate(db, { migrationsFolder: path.join(__dirname, "../../drizzle") });

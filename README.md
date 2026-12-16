@@ -42,7 +42,11 @@ npm run dev
 
 ### Login
 
-Use real login (not demo mode) when Postgres is running:
+Use real login (not demo mode) when Postgres is running locally. These accounts and
+the `password123` password exist **only in your local database**: `npm run db:seed`
+refuses to run against a non-local `DATABASE_URL` unless `ALLOW_REMOTE_SEED=true`, and then
+it generates a random password (or uses `DEMO_SEED_PASSWORD`). If a shared database was
+ever seeded with `password123`, run `npm run db:rotate-demo-passwords -w server` against it.
 
 | Email | Password | Role |
 |-------|----------|------|
@@ -53,7 +57,7 @@ Use real login (not demo mode) when Postgres is running:
 
 **Continue in demo mode** works offline without Postgres — useful for UI-only work.
 
-If the API/Postgres is down, logging in with a demo account above also falls back to local demo mode automatically (no more stuck “Loading Tribune…” or bare Internal server error).
+In local development (`npm run dev`) only, if the API/Postgres is down, logging in with a demo account above also falls back to local demo mode automatically (no more stuck “Loading Tribune…” or bare Internal server error).
 
 ## Scripts
 

@@ -5,8 +5,10 @@ import { db } from "../db/index.js";
 import { teams, terraceReplies, terraceTopics, users } from "../db/schema.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
+import { uuidParam } from "../lib/validate.js";
 
 export const terraceRouter = Router();
+terraceRouter.param("id", uuidParam);
 
 terraceRouter.get("/topics", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
@@ -182,19 +184,21 @@ terraceRouter.post("/topics/:id/replies", requireAuth, async (req: AuthedRequest
       return;
     }
 
-    const [reply] = await db
-      .insert(terraceReplies)
-      .values({
-        topicId: topic.id,
-        authorId: req.user!.id,
-        body: body.trim(),
-      })
-      .returning();
-
-    await db
-      .update(terraceTopics)
-      .set({ replyCount: sql`${terraceTopics.replyCount} + 1` })
-      .where(eq(terraceTopics.id, topic.id));
+    const reply = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(terraceReplies)
+        .values({
+          topicId: topic.id,
+          authorId: req.user!.id,
+          body: body.trim(),
+        })
+        .returning();
+      await tx
+        .update(terraceTopics)
+        .set({ replyCount: sql`${terraceTopics.replyCount} + 1` })
+        .where(eq(terraceTopics.id, topic.id));
+      return created;
+    });
 
     res.status(201).json({
       reply: {

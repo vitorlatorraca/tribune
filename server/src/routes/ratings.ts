@@ -6,8 +6,10 @@ import { db } from "../db/index.js";
 import { fanRatings, fixtures, players, teams } from "../db/schema.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
+import { uuidParam } from "../lib/validate.js";
 
 export const ratingsRouter = Router();
+ratingsRouter.param("fixtureId", uuidParam);
 
 async function resolveTeamBySlug(slug: string) {
   return db.query.teams.findFirst({ where: eq(teams.slug, slug) });

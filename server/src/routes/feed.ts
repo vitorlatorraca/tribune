@@ -24,8 +24,10 @@ import { emptyPollCounts, type FeedTab } from "../lib/feed.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
 import { hydratePosts } from "./feed-hydrate.js";
+import { imageUrlSchema, pageLimitSchema, uuidParam } from "../lib/validate.js";
 
 export const feedRouter = Router();
+feedRouter.param("postId", uuidParam);
 
 const tabSchema = z.enum(["for-you", "following", "terrace", "journalists"]);
 
@@ -33,7 +35,7 @@ feedRouter.get("/", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
     const tab = tabSchema.parse(req.query.tab ?? "for-you") as FeedTab;
     const cursor = typeof req.query.cursor === "string" ? req.query.cursor : undefined;
-    const limit = Math.min(Number(req.query.limit ?? 20), 50);
+    const limit = pageLimitSchema.parse(req.query.limit);
     const viewer = req.user!;
 
     let viewerTeamId: string | null = null;
@@ -160,7 +162,7 @@ const createSchema = z.object({
       minute: z.number().int().min(0).max(120).optional(),
     })
     .optional(),
-  imageUrl: z.string().url().optional(),
+  imageUrl: imageUrlSchema.optional(),
 });
 
 feedRouter.post("/", requireAuth, async (req: AuthedRequest, res, next) => {
@@ -204,30 +206,47 @@ feedRouter.post("/", requireAuth, async (req: AuthedRequest, res, next) => {
   }
 });
 
+async function postExists(postId: string) {
+  const [row] = await db.select({ id: posts.id }).from(posts).where(eq(posts.id, postId)).limit(1);
+  return Boolean(row);
+}
+
 feedRouter.post("/:postId/like", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
     const postId = req.params.postId;
     const userId = req.user!.id;
-    const existing = await db.query.likes.findFirst({
-      where: and(eq(likes.userId, userId), eq(likes.postId, postId)),
-    });
-
-    if (existing) {
-      await db.delete(likes).where(eq(likes.id, existing.id));
-      await db
-        .update(posts)
-        .set({ likeCount: sql`GREATEST(${posts.likeCount} - 1, 0)` })
-        .where(eq(posts.id, postId));
-      res.json({ liked: false });
+    if (!(await postExists(postId))) {
+      res.status(404).json({ error: "Post not found" });
       return;
     }
 
-    await db.insert(likes).values({ userId, postId });
-    await db
-      .update(posts)
-      .set({ likeCount: sql`${posts.likeCount} + 1` })
-      .where(eq(posts.id, postId));
-    res.json({ liked: true });
+    // Toggle in one transaction; the unique index makes double clicks harmless.
+    const liked = await db.transaction(async (tx) => {
+      const removed = await tx
+        .delete(likes)
+        .where(and(eq(likes.userId, userId), eq(likes.postId, postId)))
+        .returning({ id: likes.id });
+      if (removed.length > 0) {
+        await tx
+          .update(posts)
+          .set({ likeCount: sql`GREATEST(${posts.likeCount} - 1, 0)` })
+          .where(eq(posts.id, postId));
+        return false;
+      }
+      const inserted = await tx
+        .insert(likes)
+        .values({ userId, postId })
+        .onConflictDoNothing()
+        .returning({ id: likes.id });
+      if (inserted.length > 0) {
+        await tx
+          .update(posts)
+          .set({ likeCount: sql`${posts.likeCount} + 1` })
+          .where(eq(posts.id, postId));
+      }
+      return true;
+    });
+    res.json({ liked });
   } catch (err) {
     next(err);
   }
@@ -237,17 +256,21 @@ feedRouter.post("/:postId/bookmark", requireAuth, async (req: AuthedRequest, res
   try {
     const postId = req.params.postId;
     const userId = req.user!.id;
-    const existing = await db.query.bookmarks.findFirst({
-      where: and(eq(bookmarks.userId, userId), eq(bookmarks.postId, postId)),
-    });
+    if (!(await postExists(postId))) {
+      res.status(404).json({ error: "Post not found" });
+      return;
+    }
 
-    if (existing) {
-      await db.delete(bookmarks).where(eq(bookmarks.id, existing.id));
+    const removed = await db
+      .delete(bookmarks)
+      .where(and(eq(bookmarks.userId, userId), eq(bookmarks.postId, postId)))
+      .returning({ id: bookmarks.id });
+    if (removed.length > 0) {
       res.json({ bookmarked: false });
       return;
     }
 
-    await db.insert(bookmarks).values({ userId, postId });
+    await db.insert(bookmarks).values({ userId, postId }).onConflictDoNothing();
     res.json({ bookmarked: true });
   } catch (err) {
     next(err);
@@ -274,32 +297,31 @@ feedRouter.post("/:postId/poll-vote", requireAuth, async (req: AuthedRequest, re
       return;
     }
 
-    const existing = await db.query.pollVotes.findFirst({
-      where: and(eq(pollVotes.userId, userId), eq(pollVotes.postId, postId)),
+    // Upsert the vote and recount from poll_votes inside one transaction, with
+    // the post row locked, so concurrent votes are never lost.
+    const optionCount = post.pollOptions.length;
+    const counts = await db.transaction(async (tx) => {
+      await tx.select({ id: posts.id }).from(posts).where(eq(posts.id, postId)).for("update");
+      await tx
+        .insert(pollVotes)
+        .values({ userId, postId, optionIndex })
+        .onConflictDoUpdate({
+          target: [pollVotes.userId, pollVotes.postId],
+          set: { optionIndex },
+        });
+      const tally = await tx
+        .select({ optionIndex: pollVotes.optionIndex, votes: sql<number>`count(*)::int` })
+        .from(pollVotes)
+        .where(eq(pollVotes.postId, postId))
+        .groupBy(pollVotes.optionIndex);
+      const next = Array.from({ length: optionCount }, () => 0);
+      for (const t of tally) if (t.optionIndex < optionCount) next[t.optionIndex] = t.votes;
+      await tx
+        .update(posts)
+        .set({ metadata: { ...(post.metadata ?? {}), pollCounts: next } })
+        .where(eq(posts.id, postId));
+      return next;
     });
-
-    const counts = [...(post.metadata?.pollCounts ?? emptyPollCounts(post.pollOptions))];
-    while (counts.length < post.pollOptions.length) counts.push(0);
-
-    if (existing) {
-      if (existing.optionIndex === optionIndex) {
-        res.json({ optionIndex, pollCounts: counts });
-        return;
-      }
-      counts[existing.optionIndex] = Math.max(0, counts[existing.optionIndex] - 1);
-      await db
-        .update(pollVotes)
-        .set({ optionIndex })
-        .where(eq(pollVotes.id, existing.id));
-    } else {
-      await db.insert(pollVotes).values({ userId, postId, optionIndex });
-    }
-
-    counts[optionIndex] += 1;
-    await db
-      .update(posts)
-      .set({ metadata: { ...(post.metadata ?? {}), pollCounts: counts } })
-      .where(eq(posts.id, postId));
 
     res.json({ optionIndex, pollCounts: counts });
   } catch (err) {

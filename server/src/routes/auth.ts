@@ -7,6 +7,23 @@ import { teams, users } from "../db/schema.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
+import { destroyUserSessions, establishSession } from "../lib/session-utils.js";
+import { sendEmail } from "../lib/mailer.js";
+import { clearHits, hit, limitByIp } from "../lib/rate-limit.js";
+import { isDeployed } from "../lib/env.js";
+
+/** Reset tokens are stored hashed, so a database leak can't be used to reset passwords. */
+function hashResetToken(token: string) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+/** Base URL for links in emails. Never derived from the Host header on a deployment. */
+function appBaseUrl(req: { protocol: string; get(name: string): string | undefined }) {
+  const configured = process.env.APP_URL ?? process.env.CLIENT_ORIGIN;
+  if (configured) return configured.replace(/\/$/, "");
+  if (isDeployed()) return null;
+  return `${req.protocol}://${req.get("host")}`;
+}
 
 export const authRouter = Router();
 
@@ -26,7 +43,7 @@ const loginSchema = z.object({
   password: z.string().min(1),
 });
 
-authRouter.post("/signup", async (req, res, next) => {
+authRouter.post("/signup", limitByIp("signup", 10, 3600), async (req, res, next) => {
   try {
     const body = signupSchema.parse(req.body);
     const email = body.email.toLowerCase().trim();
@@ -51,7 +68,7 @@ authRouter.post("/signup", async (req, res, next) => {
       })
       .returning();
 
-    req.session.userId = created.id;
+    await establishSession(req, created.id);
     res.status(201).json({
       user: {
         id: created.id,
@@ -73,15 +90,22 @@ authRouter.post("/signup", async (req, res, next) => {
   }
 });
 
-authRouter.post("/login", async (req, res, next) => {
+authRouter.post("/login", limitByIp("login", 30, 900), async (req, res, next) => {
   try {
     const body = loginSchema.parse(req.body);
     const email = body.email.toLowerCase().trim();
+    const emailKey = `login:email:${email}`;
+    // 10 attempts per account per 15 minutes, whatever IP they come from.
+    if (!(await hit(emailKey, 10, 900))) {
+      res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
+      return;
+    }
     const row = await db.query.users.findFirst({ where: eq(users.email, email) });
     if (!row || !(await verifyPassword(body.password, row.passwordHash))) {
       res.status(401).json({ error: "Invalid email or password" });
       return;
     }
+    await clearHits(emailKey);
 
     let teamSlug: string | null = null;
     if (row.teamId) {
@@ -89,7 +113,7 @@ authRouter.post("/login", async (req, res, next) => {
       teamSlug = team?.slug ?? null;
     }
 
-    req.session.userId = row.id;
+    await establishSession(req, row.id);
     res.json({
       user: {
         id: row.id,
@@ -126,9 +150,14 @@ authRouter.get("/me", (req: AuthedRequest, res) => {
   res.json({ user: req.user });
 });
 
-authRouter.post("/forgot-password", async (req, res, next) => {
+authRouter.post("/forgot-password", limitByIp("forgot", 10, 3600), async (req, res, next) => {
   try {
     const email = z.string().email().parse(req.body.email).toLowerCase();
+    // At most 3 reset emails per address per hour (silently capped, no enumeration).
+    if (!(await hit(`forgot:email:${email}`, 3, 3600))) {
+      res.json({ ok: true });
+      return;
+    }
     const row = await db.query.users.findFirst({ where: eq(users.email, email) });
     // Always succeed to avoid account enumeration
     if (row) {
@@ -136,14 +165,29 @@ authRouter.post("/forgot-password", async (req, res, next) => {
       await db
         .update(users)
         .set({
-          resetToken: token,
+          resetToken: hashResetToken(token),
           resetTokenExpiresAt: new Date(Date.now() + 1000 * 60 * 60),
           updatedAt: new Date(),
         })
         .where(eq(users.id, row.id));
-      // Email wiring comes later — log in development only
-      if (process.env.NODE_ENV !== "production") {
-        console.log(`[dev] reset token for ${email}: ${token}`);
+
+      const base = appBaseUrl(req);
+      const link = base ? `${base}/reset-password?token=${token}` : null;
+      const sent = link
+        ? await sendEmail(
+            row.email,
+            "Reset your Tribune password",
+            `Someone asked to reset the password for your Tribune account.\n\n` +
+              `Open this link within one hour to choose a new password:\n${link}\n\n` +
+              `If it wasn't you, you can ignore this email.`,
+          )
+        : false;
+      if (!sent) {
+        if (isDeployed()) {
+          console.warn("Password reset requested but email is not configured (RESEND_API_KEY, EMAIL_FROM, APP_URL).");
+        } else {
+          console.log(`[dev] reset link for ${email}: ${link ?? token}`);
+        }
       }
     }
     res.json({ ok: true });
@@ -156,7 +200,7 @@ authRouter.post("/forgot-password", async (req, res, next) => {
   }
 });
 
-authRouter.post("/reset-password", async (req, res, next) => {
+authRouter.post("/reset-password", limitByIp("reset", 20, 3600), async (req, res, next) => {
   try {
     const body = z
       .object({
@@ -166,7 +210,7 @@ authRouter.post("/reset-password", async (req, res, next) => {
       .parse(req.body);
 
     const row = await db.query.users.findFirst({
-      where: eq(users.resetToken, body.token),
+      where: eq(users.resetToken, hashResetToken(body.token)),
     });
     if (!row || !row.resetTokenExpiresAt || row.resetTokenExpiresAt < new Date()) {
       res.status(400).json({ error: "Invalid or expired token" });
@@ -182,6 +226,9 @@ authRouter.post("/reset-password", async (req, res, next) => {
         updatedAt: new Date(),
       })
       .where(eq(users.id, row.id));
+
+    // Anyone holding an old session cookie is signed out.
+    await destroyUserSessions(row.id);
 
     res.json({ ok: true });
   } catch (err) {

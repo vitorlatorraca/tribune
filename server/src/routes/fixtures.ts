@@ -11,8 +11,10 @@ import {
   getApiFootballKey,
 } from "../lib/api-football.js";
 import { toFixtureDto } from "../lib/fixtures-mapper.js";
+import { uuidParam } from "../lib/validate.js";
 
 export const fixturesRouter = Router();
+fixturesRouter.param("matchId", uuidParam);
 
 const filterSchema = z.enum(["all", "upcoming", "results"]);
 
