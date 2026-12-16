@@ -7,6 +7,7 @@ import { teams, users } from "../db/schema.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
+import { destroyUserSessions, establishSession } from "../lib/session-utils.js";
 
 export const authRouter = Router();
 
@@ -51,7 +52,7 @@ authRouter.post("/signup", async (req, res, next) => {
       })
       .returning();
 
-    req.session.userId = created.id;
+    await establishSession(req, created.id);
     res.status(201).json({
       user: {
         id: created.id,
@@ -89,7 +90,7 @@ authRouter.post("/login", async (req, res, next) => {
       teamSlug = team?.slug ?? null;
     }
 
-    req.session.userId = row.id;
+    await establishSession(req, row.id);
     res.json({
       user: {
         id: row.id,
@@ -182,6 +183,9 @@ authRouter.post("/reset-password", async (req, res, next) => {
         updatedAt: new Date(),
       })
       .where(eq(users.id, row.id));
+
+    // Anyone holding an old session cookie is signed out.
+    await destroyUserSessions(row.id);
 
     res.json({ ok: true });
   } catch (err) {
