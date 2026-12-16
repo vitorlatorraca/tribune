@@ -4,6 +4,7 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db/index.js";
+import { requireEnv } from "./lib/env.js";
 import { loadUser } from "./middleware/session.js";
 import { authRouter } from "./routes/auth.js";
 import { feedRouter } from "./routes/feed.js";
@@ -45,7 +46,7 @@ export function createApp() {
     session({
       store: sessionStore,
       name: "tribune.sid",
-      secret: process.env.SESSION_SECRET ?? "dev-only-change-me",
+      secret: requireEnv("SESSION_SECRET", "dev-only-change-me"),
       resave: false,
       saveUninitialized: false,
       cookie: {
