@@ -5,7 +5,7 @@ import { db } from "../db/index.js";
 import { teams, terraceReplies, terraceTopics, users } from "../db/schema.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
-import { uuidParam } from "../lib/validate.js";
+import { uuidParam, validationErrorBody } from "../lib/validate.js";
 
 export const terraceRouter = Router();
 terraceRouter.param("id", uuidParam);
@@ -108,7 +108,7 @@ terraceRouter.post("/topics", requireAuth, async (req: AuthedRequest, res, next)
     });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ error: err.flatten() });
+      res.status(400).json(validationErrorBody(err));
       return;
     }
     next(err);
@@ -215,7 +215,7 @@ terraceRouter.post("/topics/:id/replies", requireAuth, async (req: AuthedRequest
     });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ error: err.flatten() });
+      res.status(400).json(validationErrorBody(err));
       return;
     }
     next(err);

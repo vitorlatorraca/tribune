@@ -1,4 +1,4 @@
-import { api } from "@/api/client";
+import { api, ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/stores/auth";
@@ -23,16 +23,14 @@ export function LoginPage() {
     try {
       const { user } = await api.login({ email, password });
       setUser(user);
-      navigate(user.teamSlug ? "/dashboard" : "/select-club");
+      navigate(user.teamSlug ? "/" : "/select-club");
     } catch (err) {
       const message = err instanceof Error ? err.message : "";
-      const apiUnavailable =
-        err instanceof TypeError ||
-        /fetch|timeout|Internal server|ECONNREFUSED|503|502/i.test(message);
+      const apiUnavailable = err instanceof ApiError && err.unreachable;
       if (apiUnavailable) {
         const demoUser = enterDemoAccount(email, password);
         if (demoUser) {
-          navigate(demoUser.teamSlug ? "/dashboard" : "/select-club");
+          navigate(demoUser.teamSlug ? "/" : "/select-club");
           return;
         }
         setError(
@@ -60,6 +58,7 @@ export function LoginPage() {
       <form className="space-y-3" onSubmit={onSubmit}>
         <Input
           type="email"
+          autoComplete="email"
           placeholder="Email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
@@ -67,12 +66,17 @@ export function LoginPage() {
         />
         <Input
           type="password"
+          autoComplete="current-password"
           placeholder="Password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
         />
-        {error && <p className="text-sm text-attention">{error}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-attention">
+            {error}
+          </p>
+        )}
         <Button className="w-full" disabled={loading}>
           {loading ? "Signing in…" : "Log in"}
         </Button>
@@ -91,7 +95,7 @@ export function LoginPage() {
         className="mt-4 w-full text-center text-xs text-muted underline"
         onClick={() => {
           enterDemo("arsenal");
-          navigate("/dashboard");
+          navigate("/");
         }}
       >
         Continue in demo mode
@@ -108,18 +112,27 @@ export function SignupPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
   const [loading, setLoading] = useState(false);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
+    setConflict(false);
     try {
-      const { user } = await api.signup({ email, password, handle, displayName });
+      const { user } = await api.signup({
+        email: email.trim(),
+        password,
+        // People type "@handle" or capitals; the server stores lowercase.
+        handle: handle.trim().replace(/^@+/, "").toLowerCase(),
+        displayName: displayName.trim(),
+      });
       setUser(user);
       navigate("/select-club");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign up failed");
+      if (err instanceof ApiError && err.status === 409) setConflict(true);
+      setError(err instanceof Error ? err.message : "Sign up failed. Try again.");
     } finally {
       setLoading(false);
     }
@@ -129,19 +142,31 @@ export function SignupPage() {
     <AuthFrame title="Create your account" subtitle="Then pick your Premier League club.">
       <form className="space-y-3" onSubmit={onSubmit}>
         <Input
+          autoComplete="name"
           placeholder="Display name"
           value={displayName}
           onChange={(e) => setDisplayName(e.target.value)}
           required
+          minLength={2}
+          maxLength={80}
         />
-        <Input
-          placeholder="Handle"
-          value={handle}
-          onChange={(e) => setHandle(e.target.value)}
-          required
-        />
+        <div>
+          <Input
+            autoComplete="username"
+            placeholder="Handle (e.g. kop_end)"
+            value={handle}
+            onChange={(e) => setHandle(e.target.value)}
+            required
+            minLength={3}
+            maxLength={30}
+            pattern="[A-Za-z0-9_]+"
+            title="Letters, numbers and underscore only"
+          />
+          <p className="mt-1 text-xs text-muted">Letters, numbers and underscore, 3–30 characters.</p>
+        </div>
         <Input
           type="email"
+          autoComplete="email"
           placeholder="Email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
@@ -149,13 +174,26 @@ export function SignupPage() {
         />
         <Input
           type="password"
+          autoComplete="new-password"
           placeholder="Password (min 8)"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
           minLength={8}
         />
-        {error && <p className="text-sm text-attention">{error}</p>}
+        {error && (
+          <p role="alert" className="text-sm text-attention">
+            {error}
+            {conflict && (
+              <>
+                {" "}
+                <Link to="/login" className="underline">
+                  Log in instead
+                </Link>
+              </>
+            )}
+          </p>
+        )}
         <Button className="w-full" disabled={loading}>
           {loading ? "Creating…" : "Sign up"}
         </Button>
@@ -174,15 +212,19 @@ export function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setLoading(true);
     try {
-      await api.forgotPassword(email);
+      await api.forgotPassword(email.trim());
       setDone(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Request failed");
+      setError(err instanceof Error ? err.message : "Request failed. Try again.");
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -199,8 +241,14 @@ export function ForgotPasswordPage() {
             onChange={(e) => setEmail(e.target.value)}
             required
           />
-          {error && <p className="text-sm text-attention">{error}</p>}
-          <Button className="w-full">Send reset link</Button>
+          {error && (
+          <p role="alert" className="text-sm text-attention">
+            {error}
+          </p>
+        )}
+          <Button className="w-full" disabled={loading}>
+            {loading ? "Sending…" : "Send reset link"}
+          </Button>
         </form>
       )}
       <p className="mt-4 text-center text-sm text-muted">
@@ -243,13 +291,18 @@ export function ResetPasswordPage() {
         <form className="space-y-3" onSubmit={onSubmit}>
           <Input
             type="password"
+            autoComplete="new-password"
             placeholder="New password (min 8)"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
             minLength={8}
           />
-          {error && <p className="text-sm text-attention">{error}</p>}
+          {error && (
+          <p role="alert" className="text-sm text-attention">
+            {error}
+          </p>
+        )}
           <Button className="w-full" disabled={loading}>
             {loading ? "Saving…" : "Set new password"}
           </Button>

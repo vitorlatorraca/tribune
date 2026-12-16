@@ -9,25 +9,25 @@ import {
   Bookmark,
   CalendarDays,
   Home,
-  MessageCircle,
   Moon,
   Newspaper,
   Repeat2,
   Search,
+  Users,
 } from "lucide-react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 const mobileLinks = [
-  { to: "/dashboard", label: "Home", icon: Home },
+  { to: "/", label: "Home", icon: Home },
+  { to: "/dashboard", label: "Feed", icon: Users },
   { to: "/transfers", label: "Transfers", icon: Repeat2 },
   { to: "/my-club", label: "My Club", icon: Newspaper },
   { to: "/fixtures", label: "Fixtures", icon: CalendarDays },
-  { to: "/messages", label: "Inbox", icon: MessageCircle },
 ];
 
 function TribuneMark() {
   return (
-    <NavLink to="/dashboard" className="flex items-center gap-2 shrink-0">
+    <NavLink to="/" className="flex items-center gap-2 shrink-0">
       <span className="relative flex h-7 w-7 items-center justify-center" aria-hidden>
         <span className="absolute left-0.5 top-1.5 h-0 w-0 border-y-[6px] border-y-transparent border-l-[9px] border-l-attention" />
         <span className="absolute left-2.5 top-1.5 h-0 w-0 border-y-[6px] border-y-transparent border-l-[9px] border-l-floodlight" />
@@ -73,6 +73,28 @@ export function AppShell() {
               }
             >
               Home
+            </NavLink>
+            <NavLink
+              to="/transfers"
+              className={({ isActive }) =>
+                cn(
+                  "border-b-2 border-transparent px-3 py-4 text-sm font-medium text-muted hover:text-ink",
+                  isActive && "border-attention text-ink",
+                )
+              }
+            >
+              Transfers
+            </NavLink>
+            <NavLink
+              to="/fixtures"
+              className={({ isActive }) =>
+                cn(
+                  "border-b-2 border-transparent px-3 py-4 text-sm font-medium text-muted hover:text-ink",
+                  isActive && "border-attention text-ink",
+                )
+              }
+            >
+              Fixtures
             </NavLink>
             <NavLink
               to="/my-club"

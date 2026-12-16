@@ -74,12 +74,19 @@ export function FeedPage() {
           )}
 
           {!demoMode && feedQuery.isError && (
-            <p className="rounded-2xl border border-attention/30 bg-attention/5 px-4 py-3 text-sm text-attention">
-              Could not reach the API. Demo mode still works from the landing page.
-            </p>
+            <div className="rounded-2xl border border-attention/30 bg-attention/5 px-4 py-3 text-sm text-attention">
+              <p>{(feedQuery.error as Error).message}</p>
+              <button
+                type="button"
+                className="mt-2 font-semibold underline"
+                onClick={() => feedQuery.refetch()}
+              >
+                Try again
+              </button>
+            </div>
           )}
 
-          {posts.length === 0 && !feedQuery.isLoading ? (
+          {posts.length === 0 && !feedQuery.isLoading && !feedQuery.isError ? (
             <div className="rounded-2xl border border-dashed border-line bg-white px-5 py-10 text-center">
               <p className="font-semibold">Nothing here yet</p>
               <p className="mt-1 text-sm text-muted">Be the first on the terrace — compose above.</p>

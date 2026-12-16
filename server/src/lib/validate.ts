@@ -48,3 +48,18 @@ export const httpsUrlSchema = z
   .refine((value) => value.startsWith("https://"), "URL must use https");
 
 export const pageLimitSchema = z.coerce.number().int().min(1).max(50).catch(20);
+
+/**
+ * Body for a Zod validation failure: `error` is always a human-readable
+ * string (the first problem), `fields` keeps the per-field detail.
+ * Returning the flattened object as `error` made the client render
+ * "[object Object]".
+ */
+export function validationErrorBody(err: z.ZodError) {
+  const flat = err.flatten();
+  const firstField = Object.values(flat.fieldErrors).flat()[0];
+  return {
+    error: firstField ?? flat.formErrors[0] ?? "Check the highlighted fields and try again.",
+    fields: flat.fieldErrors,
+  };
+}
