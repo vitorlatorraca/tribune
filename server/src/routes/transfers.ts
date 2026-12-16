@@ -77,51 +77,48 @@ const voteSchema = z.object({
 transfersRouter.post("/:id/vote", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
     const { vote } = voteSchema.parse(req.body);
-    const transfer = await db.query.transfers.findFirst({
-      where: eq(transfers.id, req.params.id),
+    const userId = req.user!.id;
+    // Lock the transfer row so concurrent votes can't overwrite each other.
+    const result = await db.transaction(async (tx) => {
+      const [transfer] = await tx
+        .select()
+        .from(transfers)
+        .where(eq(transfers.id, req.params.id))
+        .for("update");
+      if (!transfer) return null;
+
+      const [existing] = await tx
+        .select()
+        .from(transferVotes)
+        .where(and(eq(transferVotes.transferId, transfer.id), eq(transferVotes.userId, userId)))
+        .limit(1);
+
+      let sell = transfer.sellVotes;
+      let buy = transfer.buyVotes;
+      if (existing?.vote === vote) return { sell, buy };
+
+      if (existing) {
+        if (existing.vote === "sell") sell = Math.max(0, sell - 1);
+        else buy = Math.max(0, buy - 1);
+        await tx.update(transferVotes).set({ vote }).where(eq(transferVotes.id, existing.id));
+      } else {
+        await tx.insert(transferVotes).values({ transferId: transfer.id, userId, vote });
+      }
+      if (vote === "sell") sell += 1;
+      else buy += 1;
+
+      await tx
+        .update(transfers)
+        .set({ sellVotes: sell, buyVotes: buy, updatedAt: new Date() })
+        .where(eq(transfers.id, transfer.id));
+      return { sell, buy };
     });
-    if (!transfer) {
+
+    if (!result) {
       res.status(404).json({ error: "Transfer not found" });
       return;
     }
-
-    const existing = await db.query.transferVotes.findFirst({
-      where: and(
-        eq(transferVotes.transferId, transfer.id),
-        eq(transferVotes.userId, req.user!.id),
-      ),
-    });
-
-    let sell = transfer.sellVotes;
-    let buy = transfer.buyVotes;
-
-    if (existing) {
-      if (existing.vote === vote) {
-        res.json({ sellVotes: sell, buyVotes: buy, myVote: vote });
-        return;
-      }
-      if (existing.vote === "sell") sell = Math.max(0, sell - 1);
-      else buy = Math.max(0, buy - 1);
-      await db
-        .update(transferVotes)
-        .set({ vote })
-        .where(eq(transferVotes.id, existing.id));
-    } else {
-      await db.insert(transferVotes).values({
-        transferId: transfer.id,
-        userId: req.user!.id,
-        vote,
-      });
-    }
-
-    if (vote === "sell") sell += 1;
-    else buy += 1;
-
-    await db
-      .update(transfers)
-      .set({ sellVotes: sell, buyVotes: buy, updatedAt: new Date() })
-      .where(eq(transfers.id, transfer.id));
-
+    const { sell, buy } = result;
     res.json({ sellVotes: sell, buyVotes: buy, myVote: vote });
   } catch (err) {
     if (err instanceof z.ZodError) {

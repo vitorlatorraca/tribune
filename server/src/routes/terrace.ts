@@ -182,19 +182,21 @@ terraceRouter.post("/topics/:id/replies", requireAuth, async (req: AuthedRequest
       return;
     }
 
-    const [reply] = await db
-      .insert(terraceReplies)
-      .values({
-        topicId: topic.id,
-        authorId: req.user!.id,
-        body: body.trim(),
-      })
-      .returning();
-
-    await db
-      .update(terraceTopics)
-      .set({ replyCount: sql`${terraceTopics.replyCount} + 1` })
-      .where(eq(terraceTopics.id, topic.id));
+    const reply = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(terraceReplies)
+        .values({
+          topicId: topic.id,
+          authorId: req.user!.id,
+          body: body.trim(),
+        })
+        .returning();
+      await tx
+        .update(terraceTopics)
+        .set({ replyCount: sql`${terraceTopics.replyCount} + 1` })
+        .where(eq(terraceTopics.id, topic.id));
+      return created;
+    });
 
     res.status(201).json({
       reply: {
