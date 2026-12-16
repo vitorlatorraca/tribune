@@ -31,8 +31,9 @@ const ENTRIES: HubEntry[] = [
   },
   {
     to: "/transfers",
-    title: "Transfers",
-    description: "The transfer window board — vote buy or sell.",
+    title: "Vai e Vem — Transfers",
+    description:
+      "The full transfer window: arrivals, departures, rumours, fees and club-by-club spend. Filter and vote buy or sell.",
     icon: ArrowLeftRight,
   },
   {
