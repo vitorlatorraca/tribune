@@ -71,6 +71,7 @@ In local development (`npm run dev`) only, if the API/Postgres is down, logging 
 | `npm run db:seed` | Seed teams, users, fixtures, feed |
 | `npm run sync:football` | Sync live data (needs `API_FOOTBALL_KEY`) |
 | `npm run typecheck` | Typecheck all workspaces |
+| `npm run check` | Build shared + typecheck + build client and server (same as CI) |
 
 ## Environment
 
@@ -107,3 +108,28 @@ shared/     Shared types, teams, personas
 api/        Vercel serverless wrapper
 docs/       Product notes
 ```
+
+## Production (Vercel)
+
+Required environment variables (Settings → Environment Variables → Production):
+`DATABASE_URL` (use the pooled Neon connection string) and `SESSION_SECRET`
+(a long random value). The app refuses to boot without them. Also set
+`CRON_SECRET`, `API_FOOTBALL_KEY`, `APP_URL` (public site URL, used in
+password-reset links) and the Resend variables for reset e-mails — see
+`.env.example` for the full list.
+
+Health checks:
+
+- `GET /api/health` — the serverless function is up (no database query).
+- `GET /api/health?deep=1` — also pings Postgres; `503` with `"db":
+  "unreachable"` means the function is up but the database is not.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+|---------|--------------|
+| Every `/api/*` route returns 500 `FUNCTION_INVOCATION_FAILED` | The deployed bundle cannot resolve `@tribune/shared` at runtime, or a required env var is missing. Check the function log in Vercel first. |
+| `/api/health` ok but `?deep=1` is 503 | `DATABASE_URL` wrong/unreachable, or the database is paused. |
+| Signup says email/handle already in use | The account exists — log in, or use Forgot password. |
+| Login works locally, fails in production | Cookie/origin mismatch: front end and API must share one origin, or set `SESSION_COOKIE_SAMESITE=none` and `CLIENT_ORIGIN` deliberately. |
+| Reset e-mail never arrives | `RESEND_API_KEY` / `EMAIL_FROM` / `APP_URL` not set in production. |
