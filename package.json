@@ -13,7 +13,7 @@
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
     "setup": "npm run db:up && npm run db:migrate && npm run db:seed",
-    "dev": "concurrently -n client,server -c cyan,magenta \"npm run dev -w client\" \"npm run dev -w server\"",
+    "dev": "npm run build -w shared && concurrently -n client,server -c cyan,magenta \"npm run dev -w client\" \"npm run dev -w server\"",
     "dev:client": "npm run dev -w client",
     "dev:server": "npm run dev -w server",
     "build": "npm run build -w shared && npm run build -w client && npm run build -w server",
@@ -22,7 +22,8 @@
     "db:seed": "npm run db:seed -w server",
     "sync:football": "npm run sync:football -w server",
     "typecheck": "npm run typecheck -w shared && npm run typecheck -w server && npm run typecheck -w client",
-    "check": "npm run build -w shared && npm run typecheck && npm run build -w client && npm run build -w server"
+    "check": "npm run build -w shared && npm run typecheck && npm run build -w client && npm run build -w server",
+    "postinstall": "npm run build -w shared"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
