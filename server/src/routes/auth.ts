@@ -8,7 +8,8 @@ import { hashPassword, verifyPassword } from "../lib/password.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
 import { destroyUserSessions, establishSession } from "../lib/session-utils.js";
-import { sendEmail } from "../lib/mailer.js";
+import { isEmailConfigured, sendEmail } from "../lib/mailer.js";
+import { verifyTurnstile } from "../lib/turnstile.js";
 import { clearHits, hit, limitByIp } from "../lib/rate-limit.js";
 import { isDeployed } from "../lib/env.js";
 
@@ -25,6 +26,72 @@ function appBaseUrl(req: { protocol: string; get(name: string): string | undefin
   return `${req.protocol}://${req.get("host")}`;
 }
 
+/**
+ * Email verification is enforced only when transactional email can actually
+ * be sent (RESEND_API_KEY + EMAIL_FROM) and links can be built (APP_URL or
+ * CLIENT_ORIGIN). Until then signup auto-verifies, exactly as before, so a
+ * deploy without keys never locks anyone out.
+ */
+function verificationActive(req: { protocol: string; get(name: string): string | undefined }) {
+  if (!isEmailConfigured()) return false;
+  if (!appBaseUrl(req)) {
+    console.warn(
+      JSON.stringify({
+        level: "warn",
+        event: "email_verification_skipped_no_app_url",
+        hint: "Set APP_URL in Vercel > Settings > Environment Variables (Production) to enable email verification.",
+      }),
+    );
+    return false;
+  }
+  return true;
+}
+
+async function sendVerificationEmail(
+  req: { protocol: string; get(name: string): string | undefined },
+  user: { id: string; email: string },
+): Promise<boolean> {
+  const base = appBaseUrl(req);
+  if (!base) return false;
+  const token = crypto.randomBytes(32).toString("hex");
+  await db
+    .update(users)
+    .set({
+      emailVerificationToken: hashResetToken(token),
+      emailVerificationExpiresAt: new Date(Date.now() + 1000 * 60 * 60 * 24),
+      updatedAt: new Date(),
+    })
+    .where(eq(users.id, user.id));
+  const sent = await sendEmail(
+    user.email,
+    "Verify your Tribune email",
+    `Welcome to Tribune.\n\n` +
+      `Confirm this email address within 24 hours to finish creating your account:\n` +
+      `${base}/verify-email?token=${token}\n\n` +
+      `If you didn't sign up, you can ignore this email.`,
+  );
+  if (!sent) {
+    console.warn(
+      JSON.stringify({
+        level: "warn",
+        event: "verification_email_not_sent",
+        hint: "Check RESEND_API_KEY and EMAIL_FROM (verified domain) in Vercel environment variables.",
+      }),
+    );
+  }
+  return sent;
+}
+
+/** Dormant unless TURNSTILE_SECRET_KEY is set. Sends 403 and returns false. */
+async function passTurnstile(
+  req: { body?: { turnstileToken?: string }; ip?: string },
+  res: { status(code: number): { json(body: unknown): unknown } },
+): Promise<boolean> {
+  if (await verifyTurnstile(req.body?.turnstileToken, req.ip)) return true;
+  res.status(403).json({ error: "Bot check failed. Please try again.", code: "turnstile_failed" });
+  return false;
+}
+
 export const authRouter = Router();
 
 const signupSchema = z.object({
@@ -36,15 +103,18 @@ const signupSchema = z.object({
     .max(30)
     .regex(/^[a-z0-9_]+$/i, "Handle must be letters, numbers, underscore"),
   displayName: z.string().min(2).max(80),
+  turnstileToken: z.string().max(4096).optional(),
 });
 
 const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
+  turnstileToken: z.string().max(4096).optional(),
 });
 
 authRouter.post("/signup", limitByIp("signup", 10, 3600), async (req, res, next) => {
   try {
+    if (!(await passTurnstile(req, res))) return;
     const body = signupSchema.parse(req.body);
     const email = body.email.toLowerCase().trim();
     const handle = body.handle.toLowerCase().trim();
@@ -58,6 +128,7 @@ authRouter.post("/signup", limitByIp("signup", 10, 3600), async (req, res, next)
     }
 
     const passwordHash = await hashPassword(body.password);
+    const mustVerify = verificationActive(req);
     const [created] = await db
       .insert(users)
       .values({
@@ -65,11 +136,32 @@ authRouter.post("/signup", limitByIp("signup", 10, 3600), async (req, res, next)
         handle,
         displayName: body.displayName.trim(),
         passwordHash,
+        emailVerifiedAt: mustVerify ? null : new Date(),
       })
       .returning();
 
+    if (mustVerify) {
+      await sendVerificationEmail(req, created);
+      res.status(201).json({
+        emailVerificationRequired: true,
+        user: {
+          id: created.id,
+          email: created.email,
+          handle: created.handle,
+          displayName: created.displayName,
+          teamId: null,
+          teamSlug: null,
+          role: created.role,
+          avatarUrl: null,
+          emailVerified: false,
+        },
+      });
+      return;
+    }
+
     await establishSession(req, created.id);
     res.status(201).json({
+      emailVerificationRequired: false,
       user: {
         id: created.id,
         email: created.email,
@@ -79,6 +171,7 @@ authRouter.post("/signup", limitByIp("signup", 10, 3600), async (req, res, next)
         teamSlug: null,
         role: created.role,
         avatarUrl: null,
+        emailVerified: true,
       },
     });
   } catch (err) {
@@ -92,6 +185,7 @@ authRouter.post("/signup", limitByIp("signup", 10, 3600), async (req, res, next)
 
 authRouter.post("/login", limitByIp("login", 30, 900), async (req, res, next) => {
   try {
+    if (!(await passTurnstile(req, res))) return;
     const body = loginSchema.parse(req.body);
     const email = body.email.toLowerCase().trim();
     const emailKey = `login:email:${email}`;
@@ -106,6 +200,13 @@ authRouter.post("/login", limitByIp("login", 30, 900), async (req, res, next) =>
       return;
     }
     await clearHits(emailKey);
+    if (!row.emailVerifiedAt && isEmailConfigured()) {
+      res.status(403).json({
+        error: "Please verify your email first. Check your inbox for the verification link.",
+        code: "email_unverified",
+      });
+      return;
+    }
 
     let teamSlug: string | null = null;
     if (row.teamId) {
@@ -124,11 +225,82 @@ authRouter.post("/login", limitByIp("login", 30, 900), async (req, res, next) =>
         teamSlug,
         role: row.role,
         avatarUrl: row.avatarUrl,
+        emailVerified: Boolean(row.emailVerifiedAt),
       },
     });
   } catch (err) {
     if (err instanceof z.ZodError) {
       res.status(400).json({ error: err.flatten() });
+      return;
+    }
+    next(err);
+  }
+});
+
+authRouter.post("/verify-email", limitByIp("verify", 20, 3600), async (req, res, next) => {
+  try {
+    const { token } = z.object({ token: z.string().min(10) }).parse(req.body);
+    const row = await db.query.users.findFirst({
+      where: eq(users.emailVerificationToken, hashResetToken(token)),
+    });
+    if (!row || !row.emailVerificationExpiresAt || row.emailVerificationExpiresAt < new Date()) {
+      res.status(400).json({ error: "Invalid or expired verification link. Request a new one." });
+      return;
+    }
+    await db
+      .update(users)
+      .set({
+        emailVerifiedAt: new Date(),
+        emailVerificationToken: null,
+        emailVerificationExpiresAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, row.id));
+
+    let teamSlug: string | null = null;
+    if (row.teamId) {
+      const team = await db.query.teams.findFirst({ where: eq(teams.id, row.teamId) });
+      teamSlug = team?.slug ?? null;
+    }
+    await establishSession(req, row.id);
+    res.json({
+      user: {
+        id: row.id,
+        email: row.email,
+        handle: row.handle,
+        displayName: row.displayName,
+        teamId: row.teamId,
+        teamSlug,
+        role: row.role,
+        avatarUrl: row.avatarUrl,
+        emailVerified: true,
+      },
+    });
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: "Verification token required" });
+      return;
+    }
+    next(err);
+  }
+});
+
+authRouter.post("/resend-verification", limitByIp("resend-verify", 10, 3600), async (req, res, next) => {
+  try {
+    if (!(await passTurnstile(req, res))) return;
+    const email = z.string().email().parse(req.body.email).toLowerCase();
+    // At most 3 verification emails per address per hour (silently capped).
+    if (await hit(`resend-verify:email:${email}`, 3, 3600)) {
+      const row = await db.query.users.findFirst({ where: eq(users.email, email) });
+      if (row && !row.emailVerifiedAt && verificationActive(req)) {
+        await sendVerificationEmail(req, row);
+      }
+    }
+    // Always succeed to avoid account enumeration.
+    res.json({ ok: true });
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: "Valid email required" });
       return;
     }
     next(err);
@@ -152,6 +324,7 @@ authRouter.get("/me", (req: AuthedRequest, res) => {
 
 authRouter.post("/forgot-password", limitByIp("forgot", 10, 3600), async (req, res, next) => {
   try {
+    if (!(await passTurnstile(req, res))) return;
     const email = z.string().email().parse(req.body.email).toLowerCase();
     // At most 3 reset emails per address per hour (silently capped, no enumeration).
     if (!(await hit(`forgot:email:${email}`, 3, 3600))) {

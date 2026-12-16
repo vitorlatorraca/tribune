@@ -2,6 +2,11 @@
  * Minimal transactional email through Resend's HTTP API (no SDK needed).
  * Needs RESEND_API_KEY and EMAIL_FROM. Returns false when mail isn't configured.
  */
+/** True when RESEND_API_KEY and EMAIL_FROM are both set. */
+export function isEmailConfigured() {
+  return Boolean(process.env.RESEND_API_KEY && process.env.EMAIL_FROM);
+}
+
 export async function sendEmail(to: string, subject: string, text: string): Promise<boolean> {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
