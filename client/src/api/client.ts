@@ -17,9 +17,35 @@ import type {
   UserProfileDto,
 } from "@tribune/shared";
 
+/** Error from the API (or from reaching it), with the HTTP status when there is one. */
+export class ApiError extends Error {
+  status: number | null;
+  fields: Record<string, string[]> | null;
+  constructor(message: string, status: number | null = null, fields: Record<string, string[]> | null = null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.fields = fields;
+  }
+  /** True when the server never answered (offline, timeout, 502/503/504). */
+  get unreachable() {
+    return this.status === null || this.status >= 502;
+  }
+}
+
+function friendlyMessage(status: number, serverMessage: string | null): string {
+  if (serverMessage) return serverMessage;
+  if (status === 429) return "Too many attempts. Wait a few minutes and try again.";
+  if (status >= 500) return "The server hit a problem. Try again in a moment.";
+  if (status === 404) return "We could not find that.";
+  return `Request failed (${status}).`;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const controller = new AbortController();
-  const timeoutMs = 4000;
+  // Serverless cold starts + bcrypt can take several seconds; a 4s cap made
+  // signup/login look broken even when the account was created.
+  const timeoutMs = init?.method && init.method !== "GET" ? 20_000 : 12_000;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(path, {
@@ -31,14 +57,22 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       signal: init?.signal ?? controller.signal,
     });
-    const data = await res.json().catch(() => ({}));
+    const data = (await res.json().catch(() => ({}))) as {
+      error?: unknown;
+      fields?: Record<string, string[]>;
+    };
     if (!res.ok) {
-      throw new Error(data.error ?? `Request failed (${res.status})`);
+      const serverMessage = typeof data.error === "string" ? data.error : null;
+      throw new ApiError(friendlyMessage(res.status, serverMessage), res.status, data.fields ?? null);
     }
     return data as T;
   } catch (err) {
+    if (err instanceof ApiError) throw err;
     if (err instanceof DOMException && err.name === "AbortError") {
-      throw new TypeError("Failed to fetch (timeout)");
+      throw new ApiError("The server took too long to answer. Check your connection and try again.");
+    }
+    if (err instanceof TypeError) {
+      throw new ApiError("We could not reach the server. Check your connection and try again.");
     }
     throw err;
   } finally {
