@@ -13,6 +13,7 @@ export type AuthedRequest = Request & {
     teamSlug: string | null;
     role: "fan" | "journalist" | "admin";
     avatarUrl: string | null;
+    emailVerified: boolean;
   };
 };
 
@@ -50,6 +51,7 @@ export async function loadUser(req: AuthedRequest, _res: Response, next: NextFun
       teamSlug,
       role: row.role,
       avatarUrl: row.avatarUrl,
+      emailVerified: Boolean(row.emailVerifiedAt),
     };
     next();
   } catch (err) {

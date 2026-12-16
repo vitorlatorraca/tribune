@@ -33,7 +33,16 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.error ?? `Request failed (${res.status})`);
+      const message =
+        typeof data.error === "string"
+          ? data.error
+          : res.status >= 500
+            ? "We couldn't reach the server. Please try again in a moment."
+            : `Request failed (${res.status})`;
+      const error = new Error(message) as Error & { code?: string; status?: number };
+      error.code = typeof data.code === "string" ? data.code : undefined;
+      error.status = res.status;
+      throw error;
     }
     return data as T;
   } catch (err) {
@@ -54,8 +63,13 @@ export const api = {
     password: string;
     handle: string;
     displayName: string;
-  }) => request<{ user: SessionUser }>("/api/auth/signup", { method: "POST", body: JSON.stringify(body) }),
-  login: (body: { email: string; password: string }) =>
+    turnstileToken?: string;
+  }) =>
+    request<{ user: SessionUser; emailVerificationRequired?: boolean }>("/api/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  login: (body: { email: string; password: string; turnstileToken?: string }) =>
     request<{ user: SessionUser }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify(body),
@@ -71,10 +85,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ token, password }),
     }),
-  forgotPassword: (email: string) =>
+  forgotPassword: (email: string, turnstileToken?: string) =>
     request<{ ok: boolean }>("/api/auth/forgot-password", {
       method: "POST",
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ email, turnstileToken }),
+    }),
+  verifyEmail: (token: string) =>
+    request<{ user: SessionUser }>("/api/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  resendVerification: (email: string, turnstileToken?: string) =>
+    request<{ ok: boolean }>("/api/auth/resend-verification", {
+      method: "POST",
+      body: JSON.stringify({ email, turnstileToken }),
     }),
   teams: () =>
     request<{

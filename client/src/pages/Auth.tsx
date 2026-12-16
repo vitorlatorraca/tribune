@@ -2,7 +2,8 @@ import { api } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/stores/auth";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { TurnstileWidget, turnstileSiteKey } from "@/components/Turnstile";
 import { Link, useNavigate } from "react-router-dom";
 
 export function LoginPage() {
@@ -15,13 +16,20 @@ export function LoginPage() {
   const [password, setPassword] = useState(import.meta.env.DEV ? "password123" : "");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resent, setResent] = useState(false);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
     try {
-      const { user } = await api.login({ email, password });
+      const { user } = await api.login({
+        email,
+        password,
+        turnstileToken: turnstileToken ?? undefined,
+      });
       setUser(user);
       navigate(user.teamSlug ? "/dashboard" : "/select-club");
     } catch (err) {
@@ -41,6 +49,7 @@ export function LoginPage() {
             : "We couldn't reach the server. Try again, or continue in demo mode.",
         );
       } else {
+        if ((err as { code?: string }).code === "email_unverified") setNeedsVerification(true);
         setError(message || "Invalid email or password");
       }
     } finally {
@@ -73,7 +82,23 @@ export function LoginPage() {
           required
         />
         {error && <p className="text-sm text-attention">{error}</p>}
-        <Button className="w-full" disabled={loading}>
+        {needsVerification &&
+          (resent ? (
+            <p className="text-sm text-muted">Verification email sent. Check your inbox.</p>
+          ) : (
+            <button
+              type="button"
+              className="text-sm underline"
+              onClick={async () => {
+                await api.resendVerification(email, turnstileToken ?? undefined).catch(() => {});
+                setResent(true);
+              }}
+            >
+              Resend verification email
+            </button>
+          ))}
+        <TurnstileWidget onToken={setTurnstileToken} />
+        <Button className="w-full" disabled={loading || Boolean(turnstileSiteKey && !turnstileToken)}>
           {loading ? "Signing in…" : "Log in"}
         </Button>
       </form>
@@ -109,13 +134,26 @@ export function SignupPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [checkEmail, setCheckEmail] = useState(false);
+  const [resent, setResent] = useState(false);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
     try {
-      const { user } = await api.signup({ email, password, handle, displayName });
+      const { user, emailVerificationRequired } = await api.signup({
+        email,
+        password,
+        handle,
+        displayName,
+        turnstileToken: turnstileToken ?? undefined,
+      });
+      if (emailVerificationRequired) {
+        setCheckEmail(true);
+        return;
+      }
       setUser(user);
       navigate("/select-club");
     } catch (err) {
@@ -123,6 +161,36 @@ export function SignupPage() {
     } finally {
       setLoading(false);
     }
+  }
+
+  if (checkEmail) {
+    return (
+      <AuthFrame title="Check your email" subtitle="One last step to finish your account.">
+        <p className="text-sm text-muted">
+          We sent a verification link to <span className="font-semibold text-ink">{email}</span>.
+          Open it within 24 hours, then you are in.
+        </p>
+        {resent ? (
+          <p className="mt-4 text-sm text-muted">Verification email sent again. Check your inbox.</p>
+        ) : (
+          <button
+            type="button"
+            className="mt-4 text-sm underline"
+            onClick={async () => {
+              await api.resendVerification(email, turnstileToken ?? undefined).catch(() => {});
+              setResent(true);
+            }}
+          >
+            Resend verification email
+          </button>
+        )}
+        <p className="mt-4 text-center text-sm text-muted">
+          <Link to="/login" className="underline">
+            Back to log in
+          </Link>
+        </p>
+      </AuthFrame>
+    );
   }
 
   return (
@@ -156,7 +224,8 @@ export function SignupPage() {
           minLength={8}
         />
         {error && <p className="text-sm text-attention">{error}</p>}
-        <Button className="w-full" disabled={loading}>
+        <TurnstileWidget onToken={setTurnstileToken} />
+        <Button className="w-full" disabled={loading || Boolean(turnstileSiteKey && !turnstileToken)}>
           {loading ? "Creating…" : "Sign up"}
         </Button>
       </form>
@@ -174,12 +243,13 @@ export function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     try {
-      await api.forgotPassword(email);
+      await api.forgotPassword(email, turnstileToken ?? undefined);
       setDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Request failed");
@@ -200,7 +270,10 @@ export function ForgotPasswordPage() {
             required
           />
           {error && <p className="text-sm text-attention">{error}</p>}
-          <Button className="w-full">Send reset link</Button>
+          <TurnstileWidget onToken={setTurnstileToken} />
+          <Button className="w-full" disabled={Boolean(turnstileSiteKey && !turnstileToken)}>
+            Send reset link
+          </Button>
         </form>
       )}
       <p className="mt-4 text-center text-sm text-muted">
@@ -260,6 +333,46 @@ export function ResetPasswordPage() {
           Back to login
         </Link>
       </p>
+    </AuthFrame>
+  );
+}
+
+export function VerifyEmailPage() {
+  const token = new URLSearchParams(window.location.search).get("token") ?? "";
+  const setUser = useAuthStore((s) => s.setUser);
+  const navigate = useNavigate();
+  const [error, setError] = useState<string | null>(null);
+  const attempted = useRef(false);
+
+  useEffect(() => {
+    if (!token || attempted.current) return;
+    attempted.current = true;
+    api
+      .verifyEmail(token)
+      .then(({ user }) => {
+        setUser(user);
+        navigate(user.teamSlug ? "/dashboard" : "/select-club", { replace: true });
+      })
+      .catch((err) => setError(err instanceof Error ? err.message : "Verification failed"));
+  }, [token, navigate, setUser]);
+
+  return (
+    <AuthFrame title="Verify your email" subtitle="Confirming your Tribune account.">
+      {!token ? (
+        <p className="text-sm text-muted">This verification link is missing its token.</p>
+      ) : error ? (
+        <>
+          <p className="text-sm text-attention">{error}</p>
+          <p className="mt-4 text-sm text-muted">
+            <Link to="/login" className="underline">
+              Log in
+            </Link>{" "}
+            to request a new verification email.
+          </p>
+        </>
+      ) : (
+        <p className="text-sm text-muted">Verifying…</p>
+      )}
     </AuthFrame>
   );
 }

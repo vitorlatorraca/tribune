@@ -4,6 +4,7 @@ import {
   LoginPage,
   ResetPasswordPage,
   SignupPage,
+  VerifyEmailPage,
 } from "@/pages/Auth";
 import { MyClubLayout } from "@/pages/MyClub";
 import { SelectClubPage } from "@/pages/SelectClub";
@@ -47,6 +48,7 @@ export function App() {
       <Route path="/signup" element={<SignupPage />} />
       <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/select-club" element={<SelectClubPage />} />
 
       <Route

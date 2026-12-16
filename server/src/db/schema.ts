@@ -67,6 +67,14 @@ export const users = pgTable(
     bio: varchar("bio", { length: 280 }),
     resetToken: varchar("reset_token", { length: 128 }),
     resetTokenExpiresAt: timestamp("reset_token_expires_at", { withTimezone: true }),
+    // Null until the address is confirmed. Only enforced when transactional
+    // email is configured (RESEND_API_KEY + EMAIL_FROM); see routes/auth.ts.
+    emailVerifiedAt: timestamp("email_verified_at", { withTimezone: true }),
+    // SHA-256 hash of the verification token, never the token itself.
+    emailVerificationToken: varchar("email_verification_token", { length: 128 }),
+    emailVerificationExpiresAt: timestamp("email_verification_expires_at", {
+      withTimezone: true,
+    }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

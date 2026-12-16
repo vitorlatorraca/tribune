@@ -65,6 +65,7 @@ export interface SessionUser {
   teamSlug: string | null;
   role: "fan" | "journalist" | "admin";
   avatarUrl: string | null;
+  emailVerified?: boolean;
 }
 
 export interface UserProfileDto {

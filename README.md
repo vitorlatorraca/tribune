@@ -46,7 +46,13 @@ Use real login (not demo mode) when Postgres is running locally. These accounts 
 the `password123` password exist **only in your local database**: `npm run db:seed`
 refuses to run against a non-local `DATABASE_URL` unless `ALLOW_REMOTE_SEED=true`, and then
 it generates a random password (or uses `DEMO_SEED_PASSWORD`). If a shared database was
-ever seeded with `password123`, run `npm run db:rotate-demo-passwords -w server` against it.
+ever seeded with `password123`, rotate those accounts (preview, then confirm —
+new passwords print once):
+
+```bash
+DATABASE_URL='<production connection string>' npm run db:rotate-demo-passwords -w server -- --dry-run
+DATABASE_URL='<production connection string>' CONFIRM_ROTATE_DEMO_PASSWORDS=rotate npm run db:rotate-demo-passwords -w server
+```
 
 | Email | Password | Role |
 |-------|----------|------|
@@ -84,6 +90,24 @@ CLIENT_ORIGIN=http://localhost:5173
 ```
 
 Optional: `API_FOOTBALL_KEY` for live fixture/standings sync.
+
+### Production checklist (Vercel > Settings > Environment Variables)
+
+Required, or the API fails fast with a structured log naming the variable:
+`DATABASE_URL`, `SESSION_SECRET`. Also set `APP_URL` (public site URL, used in
+email links) and `CRON_SECRET`.
+
+Optional, dormant until set (then redeploy):
+
+- Email verification + reset emails: `RESEND_API_KEY`, `EMAIL_FROM` (sender on
+  a domain verified in Resend). Without them, signup auto-verifies as before.
+- Bot check on signup/login/forgot-password: `TURNSTILE_SECRET_KEY` (server)
+  and `VITE_TURNSTILE_SITE_KEY` (baked into the client at build time).
+
+Before deploying a release that adds a migration, run it against production
+first: `DATABASE_URL='<production connection string>' npm run db:migrate`.
+If the API logs `db_schema_behind`, a migration is missing; `db_unavailable`
+means check `DATABASE_URL` and the Postgres instance.
 
 ## Architecture
 

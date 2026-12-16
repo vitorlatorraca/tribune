@@ -6,6 +6,7 @@ import cookieParser from "cookie-parser";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db/index.js";
 import { requireEnv } from "./lib/env.js";
+import { classifyError, logHttpError } from "./lib/errors.js";
 import { loadUser } from "./middleware/session.js";
 import { requireSameOrigin } from "./middleware/origin.js";
 import { authRouter } from "./routes/auth.js";
@@ -91,12 +92,13 @@ export function createApp() {
   app.use(
     (
       err: unknown,
-      _req: express.Request,
+      req: express.Request,
       res: express.Response,
       _next: express.NextFunction,
     ) => {
-      console.error(err);
-      res.status(500).json({ error: "Internal server error" });
+      const classified = classifyError(err);
+      logHttpError(classified, req, err);
+      res.status(classified.status).json({ error: classified.clientMessage });
     },
   );
 
