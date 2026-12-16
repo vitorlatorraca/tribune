@@ -21,7 +21,8 @@
     "db:migrate": "npm run db:migrate -w server",
     "db:seed": "npm run db:seed -w server",
     "sync:football": "npm run sync:football -w server",
-    "typecheck": "npm run typecheck -w shared && npm run typecheck -w server && npm run typecheck -w client"
+    "typecheck": "npm run typecheck -w shared && npm run typecheck -w server && npm run typecheck -w client",
+    "check": "npm run build -w shared && npm run typecheck && npm run build -w client && npm run build -w server"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",
