@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import { validationErrorBody } from "../lib/validate.js";
 import { eq } from "drizzle-orm";
 import crypto from "node:crypto";
 import { db } from "../db/index.js";
@@ -28,18 +29,18 @@ function appBaseUrl(req: { protocol: string; get(name: string): string | undefin
 export const authRouter = Router();
 
 const signupSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8).max(128),
+  email: z.string().email("Enter a valid email address"),
+  password: z.string().min(8, "Password must be at least 8 characters").max(128),
   handle: z
     .string()
-    .min(3)
-    .max(30)
+    .min(3, "Handle must be at least 3 characters")
+    .max(30, "Handle must be at most 30 characters")
     .regex(/^[a-z0-9_]+$/i, "Handle must be letters, numbers, underscore"),
-  displayName: z.string().min(2).max(80),
+  displayName: z.string().min(2, "Display name is too short").max(80),
 });
 
 const loginSchema = z.object({
-  email: z.string().email(),
+  email: z.string().email("Enter a valid email address"),
   password: z.string().min(1),
 });
 
@@ -83,7 +84,13 @@ authRouter.post("/signup", limitByIp("signup", 10, 3600), async (req, res, next)
     });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ error: err.flatten() });
+      res.status(400).json(validationErrorBody(err));
+      return;
+    }
+    // Two signups racing on the same email/handle: the unique index decides,
+    // and the loser gets a clear 409 instead of a 500.
+    if ((err as { code?: string })?.code === "23505") {
+      res.status(409).json({ error: "Email or handle already in use" });
       return;
     }
     next(err);
@@ -128,7 +135,7 @@ authRouter.post("/login", limitByIp("login", 30, 900), async (req, res, next) =>
     });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ error: err.flatten() });
+      res.status(400).json(validationErrorBody(err));
       return;
     }
     next(err);
@@ -152,7 +159,7 @@ authRouter.get("/me", (req: AuthedRequest, res) => {
 
 authRouter.post("/forgot-password", limitByIp("forgot", 10, 3600), async (req, res, next) => {
   try {
-    const email = z.string().email().parse(req.body.email).toLowerCase();
+    const email = z.string().email("Enter a valid email address").parse(req.body.email).toLowerCase();
     // At most 3 reset emails per address per hour (silently capped, no enumeration).
     if (!(await hit(`forgot:email:${email}`, 3, 3600))) {
       res.json({ ok: true });
@@ -205,7 +212,7 @@ authRouter.post("/reset-password", limitByIp("reset", 20, 3600), async (req, res
     const body = z
       .object({
         token: z.string().min(16),
-        password: z.string().min(8).max(128),
+        password: z.string().min(8, "Password must be at least 8 characters").max(128),
       })
       .parse(req.body);
 
@@ -233,7 +240,7 @@ authRouter.post("/reset-password", limitByIp("reset", 20, 3600), async (req, res
     res.json({ ok: true });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ error: err.flatten() });
+      res.status(400).json(validationErrorBody(err));
       return;
     }
     next(err);
