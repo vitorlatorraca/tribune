@@ -10,7 +10,7 @@ import {
 } from "../db/schema.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
-import { httpsUrlSchema, imageUrlSchema, uuidParam } from "../lib/validate.js";
+import { httpsUrlSchema, imageUrlSchema, uuidParam, validationErrorBody } from "../lib/validate.js";
 
 export const newsRouter = Router();
 newsRouter.param("id", uuidParam);
@@ -143,7 +143,7 @@ newsRouter.post("/apply", requireAuth, async (req: AuthedRequest, res, next) => 
     });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ error: err.flatten() });
+      res.status(400).json(validationErrorBody(err));
       return;
     }
     next(err);
@@ -326,7 +326,7 @@ newsRouter.post("/", requireAuth, async (req: AuthedRequest, res, next) => {
     });
   } catch (err) {
     if (err instanceof z.ZodError) {
-      res.status(400).json({ error: err.flatten() });
+      res.status(400).json(validationErrorBody(err));
       return;
     }
     next(err);
