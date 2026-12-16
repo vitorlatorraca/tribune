@@ -1,6 +1,7 @@
 import express from "express";
 import session from "express-session";
 import cors from "cors";
+import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db/index.js";
@@ -25,6 +26,9 @@ export function createApp() {
   const origin = process.env.CLIENT_ORIGIN ?? "http://localhost:5173";
 
   app.set("trust proxy", 1);
+  app.disable("x-powered-by");
+  // API responses are JSON only, so the strictest defaults apply here.
+  app.use(helmet());
   app.use(
     cors({
       origin,
