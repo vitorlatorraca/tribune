@@ -5,8 +5,10 @@ import { db } from "../db/index.js";
 import { teams, transfers, transferVotes } from "../db/schema.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
+import { uuidParam } from "../lib/validate.js";
 
 export const transfersRouter = Router();
+transfersRouter.param("id", uuidParam);
 
 transfersRouter.get("/", async (req: AuthedRequest, res, next) => {
   try {

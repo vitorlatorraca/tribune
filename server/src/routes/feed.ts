@@ -24,8 +24,10 @@ import { emptyPollCounts, type FeedTab } from "../lib/feed.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
 import { hydratePosts } from "./feed-hydrate.js";
+import { imageUrlSchema, pageLimitSchema, uuidParam } from "../lib/validate.js";
 
 export const feedRouter = Router();
+feedRouter.param("postId", uuidParam);
 
 const tabSchema = z.enum(["for-you", "following", "terrace", "journalists"]);
 
@@ -33,7 +35,7 @@ feedRouter.get("/", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
     const tab = tabSchema.parse(req.query.tab ?? "for-you") as FeedTab;
     const cursor = typeof req.query.cursor === "string" ? req.query.cursor : undefined;
-    const limit = Math.min(Number(req.query.limit ?? 20), 50);
+    const limit = pageLimitSchema.parse(req.query.limit);
     const viewer = req.user!;
 
     let viewerTeamId: string | null = null;
@@ -160,7 +162,7 @@ const createSchema = z.object({
       minute: z.number().int().min(0).max(120).optional(),
     })
     .optional(),
-  imageUrl: z.string().url().optional(),
+  imageUrl: imageUrlSchema.optional(),
 });
 
 feedRouter.post("/", requireAuth, async (req: AuthedRequest, res, next) => {

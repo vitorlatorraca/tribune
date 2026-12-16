@@ -10,8 +10,10 @@ import {
 } from "../db/schema.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
+import { httpsUrlSchema, imageUrlSchema, uuidParam } from "../lib/validate.js";
 
 export const newsRouter = Router();
+newsRouter.param("id", uuidParam);
 
 function slugify(title: string) {
   return `${title
@@ -83,7 +85,7 @@ newsRouter.get("/", async (req, res, next) => {
 
 const applySchema = z.object({
   pitch: z.string().min(40).max(2000),
-  portfolioUrl: z.string().url().optional(),
+  portfolioUrl: httpsUrlSchema.optional(),
   teamSlug: z.string().optional(),
 });
 
@@ -260,7 +262,7 @@ const publishSchema = z.object({
   title: z.string().min(5).max(200),
   excerpt: z.string().max(320).optional(),
   body: z.string().min(20).max(50000),
-  coverUrl: z.string().url().optional(),
+  coverUrl: imageUrlSchema.optional(),
   teamSlug: z.string().optional(),
 });
 

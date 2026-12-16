@@ -5,8 +5,10 @@ import { db } from "../db/index.js";
 import { teams, terraceReplies, terraceTopics, users } from "../db/schema.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
+import { uuidParam } from "../lib/validate.js";
 
 export const terraceRouter = Router();
+terraceRouter.param("id", uuidParam);
 
 terraceRouter.get("/topics", requireAuth, async (req: AuthedRequest, res, next) => {
   try {
