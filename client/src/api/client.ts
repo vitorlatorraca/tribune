@@ -66,6 +66,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ teamSlug }),
     }),
+  resetPassword: (token: string, password: string) =>
+    request<{ ok: boolean }>("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({ token, password }),
+    }),
   forgotPassword: (email: string) =>
     request<{ ok: boolean }>("/api/auth/forgot-password", {
       method: "POST",

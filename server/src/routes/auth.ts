@@ -8,6 +8,21 @@ import { hashPassword, verifyPassword } from "../lib/password.js";
 import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
 import { destroyUserSessions, establishSession } from "../lib/session-utils.js";
+import { sendEmail } from "../lib/mailer.js";
+import { isDeployed } from "../lib/env.js";
+
+/** Reset tokens are stored hashed, so a database leak can't be used to reset passwords. */
+function hashResetToken(token: string) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+/** Base URL for links in emails. Never derived from the Host header on a deployment. */
+function appBaseUrl(req: { protocol: string; get(name: string): string | undefined }) {
+  const configured = process.env.APP_URL ?? process.env.CLIENT_ORIGIN;
+  if (configured) return configured.replace(/\/$/, "");
+  if (isDeployed()) return null;
+  return `${req.protocol}://${req.get("host")}`;
+}
 
 export const authRouter = Router();
 
@@ -137,14 +152,29 @@ authRouter.post("/forgot-password", async (req, res, next) => {
       await db
         .update(users)
         .set({
-          resetToken: token,
+          resetToken: hashResetToken(token),
           resetTokenExpiresAt: new Date(Date.now() + 1000 * 60 * 60),
           updatedAt: new Date(),
         })
         .where(eq(users.id, row.id));
-      // Email wiring comes later — log in development only
-      if (process.env.NODE_ENV !== "production") {
-        console.log(`[dev] reset token for ${email}: ${token}`);
+
+      const base = appBaseUrl(req);
+      const link = base ? `${base}/reset-password?token=${token}` : null;
+      const sent = link
+        ? await sendEmail(
+            row.email,
+            "Reset your Tribune password",
+            `Someone asked to reset the password for your Tribune account.\n\n` +
+              `Open this link within one hour to choose a new password:\n${link}\n\n` +
+              `If it wasn't you, you can ignore this email.`,
+          )
+        : false;
+      if (!sent) {
+        if (isDeployed()) {
+          console.warn("Password reset requested but email is not configured (RESEND_API_KEY, EMAIL_FROM, APP_URL).");
+        } else {
+          console.log(`[dev] reset link for ${email}: ${link ?? token}`);
+        }
       }
     }
     res.json({ ok: true });
@@ -167,7 +197,7 @@ authRouter.post("/reset-password", async (req, res, next) => {
       .parse(req.body);
 
     const row = await db.query.users.findFirst({
-      where: eq(users.resetToken, body.token),
+      where: eq(users.resetToken, hashResetToken(body.token)),
     });
     if (!row || !row.resetTokenExpiresAt || row.resetTokenExpiresAt < new Date()) {
       res.status(400).json({ error: "Invalid or expired token" });
