@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, ilike, or } from "drizzle-orm";
 import { db } from "../db/index.js";
 import { teams, transfers, transferVotes } from "../db/schema.js";
 import type { AuthedRequest } from "../middleware/session.js";
@@ -10,9 +10,29 @@ import { uuidParam } from "../lib/validate.js";
 export const transfersRouter = Router();
 transfersRouter.param("id", uuidParam);
 
+const listQuerySchema = z.object({
+  teamSlug: z.string().trim().min(1).max(80).optional(),
+  status: z
+    .enum(["rumour", "close", "agreed", "confirmed", "done", "rejected"])
+    .optional(),
+  direction: z.enum(["in", "out"]).optional(),
+  q: z.string().trim().min(1).max(80).optional(),
+  // The full window board is a few hundred rows; cap keeps the payload sane
+  // without silently truncating the page the way the old fixed 100 did.
+  limit: z.coerce.number().int().min(1).max(1000).default(600),
+});
+
 transfersRouter.get("/", async (req: AuthedRequest, res, next) => {
   try {
-    const teamSlug = typeof req.query.teamSlug === "string" ? req.query.teamSlug : undefined;
+    const parsed = listQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "Invalid transfer filters",
+        fields: parsed.error.issues.map((i) => i.path.join(".")),
+      });
+      return;
+    }
+    const { teamSlug, status, direction, q, limit } = parsed.data;
     const viewerId = req.user?.id;
 
     let teamFilter: string | undefined;
@@ -24,6 +44,19 @@ transfersRouter.get("/", async (req: AuthedRequest, res, next) => {
       }
       teamFilter = team.id;
     }
+
+    const conditions = [
+      teamFilter ? eq(transfers.teamId, teamFilter) : undefined,
+      status ? eq(transfers.status, status) : undefined,
+      direction ? eq(transfers.direction, direction) : undefined,
+      q
+        ? or(
+            ilike(transfers.playerName, `%${q}%`),
+            ilike(transfers.fromClub, `%${q}%`),
+            ilike(transfers.toClub, `%${q}%`),
+          )
+        : undefined,
+    ].filter(Boolean);
 
     const rows = await db
       .select({
@@ -37,9 +70,9 @@ transfersRouter.get("/", async (req: AuthedRequest, res, next) => {
       })
       .from(transfers)
       .innerJoin(teams, eq(transfers.teamId, teams.id))
-      .where(teamFilter ? eq(transfers.teamId, teamFilter) : undefined)
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(transfers.updatedAt))
-      .limit(100);
+      .limit(limit);
 
     const myVotes = new Map<string, "sell" | "buy">();
     if (viewerId && rows.length > 0) {
@@ -51,6 +84,7 @@ transfersRouter.get("/", async (req: AuthedRequest, res, next) => {
     }
 
     res.json({
+      total: rows.length,
       transfers: rows.map(({ transfer: t, team }) => ({
         id: t.id,
         playerName: t.playerName,
@@ -65,6 +99,7 @@ transfersRouter.get("/", async (req: AuthedRequest, res, next) => {
         myVote: myVotes.get(t.id) ?? null,
         team,
         createdAt: t.createdAt.toISOString(),
+        updatedAt: t.updatedAt.toISOString(),
       })),
     });
   } catch (err) {

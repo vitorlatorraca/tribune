@@ -222,9 +222,24 @@ export const api = {
       body: JSON.stringify({ playerId, score }),
     }),
 
-  transfers: (teamSlug?: string) => {
-    const q = teamSlug ? `?teamSlug=${encodeURIComponent(teamSlug)}` : "";
-    return request<{ transfers: TransferDto[] }>(`/api/transfers${q}`);
+  transfers: (
+    teamSlug?: string,
+    filters?: {
+      status?: string;
+      direction?: "in" | "out";
+      q?: string;
+      limit?: number;
+    },
+  ) => {
+    const params = new URLSearchParams();
+    if (teamSlug) params.set("teamSlug", teamSlug);
+    if (filters?.status) params.set("status", filters.status);
+    if (filters?.direction) params.set("direction", filters.direction);
+    if (filters?.q) params.set("q", filters.q);
+    params.set("limit", String(filters?.limit ?? 600));
+    return request<{ transfers: TransferDto[]; total: number }>(
+      `/api/transfers?${params.toString()}`,
+    );
   },
 
   voteTransfer: (id: string, vote: "sell" | "buy") =>

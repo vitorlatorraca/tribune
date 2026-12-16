@@ -55,6 +55,8 @@ export interface TransferDto {
     shortName: string;
   };
   createdAt: string;
+  /** Last status/fee update, when the source tracks it. */
+  updatedAt?: string;
 }
 
 export interface TerraceTopicDto {
