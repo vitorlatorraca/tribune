@@ -9,8 +9,45 @@ import { syncIfConfigured } from "../sync/football-sync.js";
 import { ARSENAL_SQUAD } from "./arsenal-squad.js";
 import { TRANSFER_SEED_2026 } from "./transfer-seed-2026.js";
 import { buildClubSocialSeed } from "./club-social-seed.js";
+import crypto from "node:crypto";
+
+/**
+ * The seed creates demo accounts (including an admin). It must never run
+ * against a shared or production database with a known password.
+ */
+function isLocalDatabase(url: string | undefined) {
+  if (!url) return true; // falls back to the local docker Postgres
+  try {
+    const host = new URL(url).hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "postgres";
+  } catch {
+    return false;
+  }
+}
+
+function assertSafeToSeed() {
+  const isProdEnv =
+    process.env.NODE_ENV === "production" || process.env.VERCEL_ENV === "production";
+  const local = isLocalDatabase(process.env.DATABASE_URL);
+  if ((isProdEnv || !local) && process.env.ALLOW_REMOTE_SEED !== "true") {
+    throw new Error(
+      "Refusing to seed: DATABASE_URL is not a local database (or NODE_ENV is production). " +
+        "Set ALLOW_REMOTE_SEED=true only if you really mean to seed a shared database.",
+    );
+  }
+  return local;
+}
+
+function demoPassword(local: boolean) {
+  if (process.env.DEMO_SEED_PASSWORD) return process.env.DEMO_SEED_PASSWORD;
+  if (local) return "password123";
+  const generated = crypto.randomBytes(18).toString("base64url");
+  console.log(`Demo accounts password for this database (store it safely): ${generated}`);
+  return generated;
+}
 
 async function main() {
+  const localDb = assertSafeToSeed();
   console.log(`Seeding ${PL_TEAMS.length} Premier League clubs (${CURRENT_SEASON})…`);
 
   for (const club of PL_TEAMS) {
@@ -138,7 +175,7 @@ async function main() {
   console.log(`Seeded ${transferSeed.length} transfer rows.`);
 
   const arsenal = bySlug["arsenal"];
-  const passwordHash = await hashPassword("password123");
+  const passwordHash = await hashPassword(demoPassword(localDb));
 
   const userIds: Record<string, string> = {};
 

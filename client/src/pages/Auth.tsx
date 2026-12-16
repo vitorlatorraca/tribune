@@ -10,8 +10,9 @@ export function LoginPage() {
   const enterDemo = useAuthStore((s) => s.enterDemo);
   const enterDemoAccount = useAuthStore((s) => s.enterDemoAccount);
   const navigate = useNavigate();
-  const [email, setEmail] = useState("fan@tribune.app");
-  const [password, setPassword] = useState("password123");
+  // Demo credentials are only pre-filled in local development builds.
+  const [email, setEmail] = useState(import.meta.env.DEV ? "fan@tribune.app" : "");
+  const [password, setPassword] = useState(import.meta.env.DEV ? "password123" : "");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -34,7 +35,11 @@ export function LoginPage() {
           navigate(demoUser.teamSlug ? "/dashboard" : "/select-club");
           return;
         }
-        setError("API offline — use demo credentials or Continue in demo mode.");
+        setError(
+          import.meta.env.DEV
+            ? "API offline — use demo credentials or Continue in demo mode."
+            : "We couldn't reach the server. Try again, or continue in demo mode.",
+        );
       } else {
         setError(message || "Invalid email or password");
       }
@@ -45,11 +50,13 @@ export function LoginPage() {
 
   return (
     <AuthFrame title="Welcome back" subtitle="Log in to your terrace.">
-      <div className="mb-4 rounded-xl border border-floodlight/15 bg-floodlight/5 px-3 py-2.5 text-xs text-muted">
-        Demo account:{" "}
-        <span className="font-semibold text-ink">fan@tribune.app</span> /{" "}
-        <span className="font-semibold text-ink">password123</span>
-      </div>
+      {import.meta.env.DEV && (
+        <div className="mb-4 rounded-xl border border-floodlight/15 bg-floodlight/5 px-3 py-2.5 text-xs text-muted">
+          Demo account (local only):{" "}
+          <span className="font-semibold text-ink">fan@tribune.app</span> /{" "}
+          <span className="font-semibold text-ink">password123</span>
+        </div>
+      )}
       <form className="space-y-3" onSubmit={onSubmit}>
         <Input
           type="email"

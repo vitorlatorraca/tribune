@@ -11,7 +11,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:seed": "tsx src/db/seed.ts",
-    "sync:football": "tsx src/sync/run.ts"
+    "sync:football": "tsx src/sync/run.ts",
+    "db:rotate-demo-passwords": "tsx src/db/rotate-demo-passwords.ts"
   },
   "dependencies": {
     "@tribune/shared": "*",
