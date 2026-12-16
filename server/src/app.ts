@@ -71,8 +71,22 @@ export function createApp() {
   );
 
   // Health check answers before the session/user lookup, so it costs no queries.
-  app.get("/api/health", (_req, res) => {
-    res.json({ ok: true, product: "Tribune", competition: "Premier League" });
+  // `?deep=1` also pings Postgres (2s cap) to tell "function up, DB down" apart.
+  app.get("/api/health", async (req, res) => {
+    const base = { ok: true, product: "Tribune", competition: "Premier League" };
+    if (req.query.deep !== "1") {
+      res.json(base);
+      return;
+    }
+    try {
+      await Promise.race([
+        pool.query("select 1"),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("db timeout")), 2000)),
+      ]);
+      res.json({ ...base, db: "ok" });
+    } catch {
+      res.status(503).json({ ...base, ok: false, db: "unreachable" });
+    }
   });
 
   app.use(loadUser);
@@ -87,6 +101,11 @@ export function createApp() {
   app.use("/api/terrace", terraceRouter);
   app.use("/api/news", newsRouter);
   app.use("/api/cron", syncRouter);
+
+  // Unknown API routes answer JSON, not Express's default HTML 404.
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: "Not found" });
+  });
 
   app.use(
     (
