@@ -9,6 +9,7 @@ import type { AuthedRequest } from "../middleware/session.js";
 import { requireAuth } from "../middleware/session.js";
 import { destroyUserSessions, establishSession } from "../lib/session-utils.js";
 import { sendEmail } from "../lib/mailer.js";
+import { clearHits, hit, limitByIp } from "../lib/rate-limit.js";
 import { isDeployed } from "../lib/env.js";
 
 /** Reset tokens are stored hashed, so a database leak can't be used to reset passwords. */
@@ -42,7 +43,7 @@ const loginSchema = z.object({
   password: z.string().min(1),
 });
 
-authRouter.post("/signup", async (req, res, next) => {
+authRouter.post("/signup", limitByIp("signup", 10, 3600), async (req, res, next) => {
   try {
     const body = signupSchema.parse(req.body);
     const email = body.email.toLowerCase().trim();
@@ -89,15 +90,22 @@ authRouter.post("/signup", async (req, res, next) => {
   }
 });
 
-authRouter.post("/login", async (req, res, next) => {
+authRouter.post("/login", limitByIp("login", 30, 900), async (req, res, next) => {
   try {
     const body = loginSchema.parse(req.body);
     const email = body.email.toLowerCase().trim();
+    const emailKey = `login:email:${email}`;
+    // 10 attempts per account per 15 minutes, whatever IP they come from.
+    if (!(await hit(emailKey, 10, 900))) {
+      res.status(429).json({ error: "Too many attempts. Try again in a few minutes." });
+      return;
+    }
     const row = await db.query.users.findFirst({ where: eq(users.email, email) });
     if (!row || !(await verifyPassword(body.password, row.passwordHash))) {
       res.status(401).json({ error: "Invalid email or password" });
       return;
     }
+    await clearHits(emailKey);
 
     let teamSlug: string | null = null;
     if (row.teamId) {
@@ -142,9 +150,14 @@ authRouter.get("/me", (req: AuthedRequest, res) => {
   res.json({ user: req.user });
 });
 
-authRouter.post("/forgot-password", async (req, res, next) => {
+authRouter.post("/forgot-password", limitByIp("forgot", 10, 3600), async (req, res, next) => {
   try {
     const email = z.string().email().parse(req.body.email).toLowerCase();
+    // At most 3 reset emails per address per hour (silently capped, no enumeration).
+    if (!(await hit(`forgot:email:${email}`, 3, 3600))) {
+      res.json({ ok: true });
+      return;
+    }
     const row = await db.query.users.findFirst({ where: eq(users.email, email) });
     // Always succeed to avoid account enumeration
     if (row) {
@@ -187,7 +200,7 @@ authRouter.post("/forgot-password", async (req, res, next) => {
   }
 });
 
-authRouter.post("/reset-password", async (req, res, next) => {
+authRouter.post("/reset-password", limitByIp("reset", 20, 3600), async (req, res, next) => {
   try {
     const body = z
       .object({
