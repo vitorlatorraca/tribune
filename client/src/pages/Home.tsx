@@ -155,7 +155,8 @@ export function HomePage() {
                 <li key={entry.to}>
                   <Link
                     to={target}
-                    className="flex h-full flex-col rounded-2xl border border-black/[0.04] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition hover:border-attention/40 focus-visible:outline-2 focus-visible:outline-attention sm:p-5"
+                    data-testid="hub-entry"
+                    className="flex h-full flex-col rounded-2xl border border-black/[0.04] bg-white p-4 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition hover:-translate-y-0.5 hover:border-attention/40 hover:shadow-[0_4px_14px_rgba(16,24,40,0.07)] focus-visible:outline-2 focus-visible:outline-attention active:scale-[0.99] motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-5"
                   >
                     <Icon className="h-6 w-6 text-floodlight" aria-hidden />
                     <span className="mt-3 font-semibold text-ink">{entry.title}</span>
