@@ -101,7 +101,7 @@ function statusBadgeClass(status: TransferStatus): string {
   if (bucket === "negotiating") return "bg-ink text-white";
   if (bucket === "done") return "bg-pitch text-white";
   if (bucket === "collapsed") return "bg-attention/15 text-attention";
-  return "bg-[#FFF1C7] text-[#7A5800]";
+  return "bg-[#E8EEF7] text-[#24457E]";
 }
 
 function relativeTime(iso: string) {
@@ -172,7 +172,7 @@ function TransferCard({
   return (
     <article
       className={cn(
-        "rounded-2xl border border-[#E2DCCF] bg-[#FFFDF8] p-4 shadow-sm sm:p-5",
+        "rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-4 shadow-sm sm:p-5",
         arrival ? "border-l-8 border-l-[#0E7A3E]" : "border-l-8 border-l-[#C2412B]",
       )}
     >
@@ -340,7 +340,7 @@ function paramsFromState(state: BoardState): URLSearchParams {
 }
 
 const selectClass =
-  "w-full rounded-xl border border-[#CFC8B8] bg-white px-3 py-3 text-base font-medium text-ink outline-none focus:ring-2 focus:ring-[#24457E]/20";
+  "w-full rounded-xl border border-[#CBD5E1] bg-white px-3 py-3 text-base font-medium text-ink outline-none focus:ring-2 focus:ring-[#24457E]/20";
 const labelClass =
   "text-xs font-black uppercase tracking-wider text-muted";
 
@@ -417,7 +417,6 @@ function TransfersBoard() {
         ? "rumours and talks across the league"
         : "the whole league";
 
-  const summary = useMemo(() => windowSummary(scopedItems), [scopedItems]);
   const mySummary = useMemo(() => windowSummary(myItems), [myItems]);
   const myBalance = useMemo(
     () => clubWindows(myItems).find((row) => row.slug === mySlug) ?? null,
@@ -448,12 +447,12 @@ function TransfersBoard() {
   const biggestDeals = useMemo(
     () =>
       sortTransfers(
-        scopedItems.filter(
+        marketItems.filter(
           (t) => statusBucket(t.status) === "done" && parseFee(t.feeLabel).kind === "fee",
         ),
         "feeDesc",
-      ).slice(0, 3),
-    [scopedItems],
+      ).slice(0, 5),
+    [marketItems],
   );
 
   const latestUpdate = useMemo(() => {
@@ -493,7 +492,7 @@ function TransfersBoard() {
         {[0, 1, 2].map((i) => (
           <div
             key={i}
-            className="h-32 animate-pulse rounded-2xl border border-[#E2DCCF] bg-[#FFFDF8]"
+            className="h-32 animate-pulse rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF]"
           />
         ))}
         <p className="text-base text-muted">Loading the transfer window…</p>
@@ -507,7 +506,7 @@ function TransfersBoard() {
         ? marketQuery.error.message
         : "We could not reach the transfer board.";
     return (
-      <div className="rounded-2xl border border-attention/25 bg-[#FFFDF8] px-5 py-10 text-center">
+      <div className="rounded-2xl border border-attention/25 bg-[#FFFFFF] px-5 py-10 text-center">
         <TriangleAlert className="mx-auto h-6 w-6 text-attention" />
         <p className="mt-2 text-lg font-semibold">The Transfers board did not load</p>
         <p className="mx-auto mt-1 max-w-md text-base text-muted">{message}</p>
@@ -554,11 +553,10 @@ function TransfersBoard() {
             {" · undisclosed fees excluded from money totals"}
           </span>
           <h1 className="font-display mt-4 text-5xl leading-[0.95] sm:text-6xl">
-            Transfers, without the confusion.
+            Transfers
           </h1>
           <p className="mt-3 max-w-xl text-xl leading-relaxed text-ink/80">
-            Who arrives, who leaves and what it cost. Your club first, then the
-            whole market, with rumours kept apart from done deals.
+            Your club first. Then the market.
           </p>
           <div className="mt-5 flex flex-wrap gap-2" role="tablist" aria-label="Scope">
             {tabs.map((tab) => (
@@ -572,7 +570,7 @@ function TransfersBoard() {
                   "inline-flex items-center gap-2 rounded-full px-5 py-3 text-base font-black transition",
                   scope === tab.key
                     ? "bg-ink text-white"
-                    : "border border-[#E2DCCF] bg-white text-ink hover:border-ink/30",
+                    : "border border-[#E2E8F0] bg-white text-ink hover:border-ink/30",
                 )}
               >
                 {tab.label}
@@ -662,51 +660,15 @@ function TransfersBoard() {
         </aside>
       </div>
 
-      {/* KPIs: one scope at a time, each number explained. */}
-      <section aria-label="Window summary">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {[
-            {
-              value: String(summary.total),
-              label: `moves tracked for ${scopeLabel}, all statuses`,
-            },
-            {
-              value: `${summary.arrivals} in · ${summary.departures} out`,
-              label: `arrivals and departures for ${scopeLabel}`,
-            },
-            {
-              value: String(summary.done),
-              label: `confirmed or done for ${scopeLabel}; rumours and talks (${summary.rumours + summary.negotiating}) counted apart`,
-            },
-            {
-              value: formatMoneyM(summary.knownSpendM),
-              label: `known fees on done deals for ${scopeLabel}; undisclosed fees excluded, each deal counted once`,
-            },
-          ].map((kpi) => (
-            <div
-              key={kpi.label}
-              className="rounded-2xl border border-[#E2DCCF] bg-[#FFFDF8] p-5"
-            >
-              <p className="font-display text-4xl leading-none tabular-nums">{kpi.value}</p>
-              <p className="mt-2 leading-snug text-muted">{kpi.label}</p>
-            </div>
-          ))}
-        </div>
-        <p className="mt-2 text-muted">
-          Different scopes, explained: these numbers describe{" "}
-          <strong className="text-ink">{scopeLabel}</strong> only. Switch tabs
-          and every number follows that tab; nothing is added across scopes.
-        </p>
-      </section>
 
       {/* Biggest deals in this scope. */}
-      <section aria-label="Biggest deals">
-        <h2 className="font-display text-4xl">Biggest deals</h2>
+      <section aria-label="Trending transactions">
+        <h2 className="font-display text-4xl">Whole market · trending</h2>
         <p className="mt-1 text-lg text-muted">
-          Priced, confirmed or done deals for {scopeLabel}, biggest fee first.
+          The 5 trending transactions. Little info, straight to the point.
         </p>
         {biggestDeals.length === 0 ? (
-          <p className="mt-4 rounded-2xl border border-dashed border-black/10 bg-[#FFFDF8] px-5 py-8 text-center text-muted">
+          <p className="mt-4 rounded-2xl border border-dashed border-black/10 bg-[#FFFFFF] px-5 py-8 text-center text-muted">
             No priced done deals for {scopeLabel} yet.
           </p>
         ) : (
@@ -716,11 +678,12 @@ function TransfersBoard() {
               return (
                 <article
                   key={t.id}
-                  className="rounded-2xl border border-[#E2DCCF] bg-[#FFFDF8] p-5"
+                  className="rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-5"
                 >
+                  <PlayerPhoto name={t.playerName} apiFootballId={t.apiFootballId} size={56} rounded="xl" />
                   <span
                     className={cn(
-                      "inline-block rounded-full px-2.5 py-1 text-xs font-black uppercase tracking-wide",
+                      "mt-3 inline-block rounded-full px-2.5 py-1 text-xs font-black uppercase tracking-wide",
                       arrival
                         ? "bg-[#E3F0E6] text-[#0A5C2F]"
                         : "bg-[#FBE7E2] text-[#9B2C1D]",
@@ -742,6 +705,10 @@ function TransfersBoard() {
         )}
       </section>
 
+      <button type="button" onClick={() => update({ scope: "market" })} className="inline-flex rounded-full px-5 py-3 text-base font-black text-white" style={{ backgroundColor: NAVY }}>
+        See more transactions
+      </button>
+
       {/* Timeline with one unified filter bar. */}
       <section aria-label="Timeline">
         <h2 className="font-display text-4xl">
@@ -755,7 +722,7 @@ function TransfersBoard() {
           Direction, type and fee up front. Green arrives, red leaves.
         </p>
 
-        <div className="mt-4 grid gap-3 rounded-2xl border border-[#E2DCCF] bg-[#FFFDF8] p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid gap-3 rounded-2xl border border-[#E2E8F0] bg-[#FFFFFF] p-4 sm:grid-cols-2 lg:grid-cols-4">
           <label className="block lg:col-span-2">
             <span className={labelClass}>Search player or club</span>
             <span className="relative mt-1.5 block">
@@ -764,7 +731,7 @@ function TransfersBoard() {
                 value={filters.query}
                 onChange={(e) => updateFilters({ query: e.target.value })}
                 placeholder="Search…"
-                className="w-full rounded-xl border border-[#CFC8B8] bg-white py-3 pl-10 pr-10 text-base outline-none placeholder:text-muted focus:ring-2 focus:ring-[#24457E]/20"
+                className="w-full rounded-xl border border-[#CBD5E1] bg-white py-3 pl-10 pr-10 text-base outline-none placeholder:text-muted focus:ring-2 focus:ring-[#24457E]/20"
               />
               {filters.query && (
                 <button
@@ -879,7 +846,7 @@ function TransfersBoard() {
 
           <div className="flex items-end gap-2">
             <div
-              className="inline-flex rounded-xl bg-white p-1 ring-1 ring-[#CFC8B8]"
+              className="inline-flex rounded-xl bg-white p-1 ring-1 ring-[#CBD5E1]"
               role="group"
               aria-label="Direction"
             >
@@ -922,7 +889,7 @@ function TransfersBoard() {
 
         <div className="mt-3 space-y-3">
           {scope === "my" && !myTeam ? (
-            <div className="rounded-2xl border border-dashed border-black/10 bg-[#FFFDF8] px-5 py-10 text-center">
+            <div className="rounded-2xl border border-dashed border-black/10 bg-[#FFFFFF] px-5 py-10 text-center">
               <p className="text-lg font-semibold">No club defined yet</p>
               <p className="mx-auto mt-1 max-w-md text-muted">
                 Follow a club and its arrivals and departures lead this board.
@@ -937,7 +904,7 @@ function TransfersBoard() {
               </Link>
             </div>
           ) : scopedItems.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-black/10 bg-[#FFFDF8] px-5 py-10 text-center">
+            <div className="rounded-2xl border border-dashed border-black/10 bg-[#FFFFFF] px-5 py-10 text-center">
               <p className="text-lg font-semibold">Nothing on the board yet</p>
               <p className="mx-auto mt-1 max-w-md text-muted">
                 No moves for {scopeLabel} right now. Check back when the first
@@ -945,7 +912,7 @@ function TransfersBoard() {
               </p>
             </div>
           ) : filtered.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-black/10 bg-[#FFFDF8] px-5 py-10 text-center">
+            <div className="rounded-2xl border border-dashed border-black/10 bg-[#FFFFFF] px-5 py-10 text-center">
               <p className="text-lg font-semibold">No moves match those filters</p>
               <p className="mt-1 text-muted">Try another club, position or type.</p>
               <Button variant="secondary" className="mt-4" onClick={clearFilters}>
@@ -985,7 +952,7 @@ function TransfersBoard() {
           {scope !== "my" && " Tap a club to filter the timeline."}
         </p>
         {clubs.length === 0 ? (
-          <p className="mt-4 rounded-2xl border border-dashed border-black/10 bg-[#FFFDF8] px-5 py-8 text-center text-muted">
+          <p className="mt-4 rounded-2xl border border-dashed border-black/10 bg-[#FFFFFF] px-5 py-8 text-center text-muted">
             No club activity for {scopeLabel} yet.
           </p>
         ) : (
@@ -1009,7 +976,7 @@ function TransfersBoard() {
                       </span>
                     )}
                   </span>
-                  <span className="mt-3 block h-3 overflow-hidden rounded-full bg-[#EDE8DC]">
+                  <span className="mt-3 block h-3 overflow-hidden rounded-full bg-[#E2E8F0]">
                     <span
                       className="block h-full bg-[#0E7A3E]"
                       style={{
@@ -1036,8 +1003,8 @@ function TransfersBoard() {
                 </>
               );
               const cardClass = cn(
-                "block w-full rounded-2xl border bg-[#FFFDF8] p-5 text-left",
-                active ? "border-[#24457E] ring-2 ring-[#24457E]/20" : "border-[#E2DCCF]",
+                "block w-full rounded-2xl border bg-[#FFFFFF] p-5 text-left",
+                active ? "border-[#24457E] ring-2 ring-[#24457E]/20" : "border-[#E2E8F0]",
               );
               return scope === "my" ? (
                 <div key={row.slug} className={cardClass}>
@@ -1096,7 +1063,7 @@ function TransfersBoard() {
 
 export function TransfersPage() {
   return (
-    <div className="rounded-3xl bg-[#F7F5F1] p-4 sm:p-6">
+    <div className="rounded-3xl bg-[#F8FAFC] p-4 sm:p-6">
       <TransfersBoard />
     </div>
   );
@@ -1105,7 +1072,7 @@ export function TransfersPage() {
 export function MyClubTransfersPage() {
   // Same board, same rule: the defined club's arrivals and departures first.
   return (
-    <div className="rounded-3xl bg-[#F7F5F1] p-4 sm:p-6">
+    <div className="rounded-3xl bg-[#F8FAFC] p-4 sm:p-6">
       <TransfersBoard />
     </div>
   );
