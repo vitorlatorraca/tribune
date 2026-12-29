@@ -52,7 +52,16 @@ export function AppShell() {
     : null;
 
   return (
-    <div className={cn("min-h-dvh pb-20 md:pb-0", isHub ? "bg-[#f3f4f6]" : "bg-paper")}>
+    <div
+      className={cn(
+        "min-h-dvh pb-20 md:pb-0",
+        pathname === "/transfers" || pathname === "/my-club/transfers"
+          ? "bg-[#F8FAFC]"
+          : isHub
+            ? "bg-[#f3f4f6]"
+            : "bg-paper",
+      )}
+    >
       <header className="sticky top-0 z-40 border-b border-black/5 bg-white/95 backdrop-blur-md">
         <div
           className={cn(
